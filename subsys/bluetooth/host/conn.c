@@ -386,7 +386,56 @@ static void tx_free(struct bt_conn_tx *tx)
 	k_fifo_put(&free_tx, tx);
 }
 
+/* The caller holds irq_lock() to serialize ownership with disconnect cleanup. */
+static sys_snode_t *tx_pending_take(struct bt_conn *conn, struct bt_conn_tx *tx)
+{
+	sys_snode_t *node;
+
+	if (tx == NULL) {
+		node = sys_slist_get(&conn->tx_pending);
+	} else {
+		node = sys_slist_find_and_remove(&conn->tx_pending, &tx->node) ? &tx->node : NULL;
+	}
+
+	if (node != NULL) {
+		__ASSERT_NO_MSG(atomic_get(&conn->in_ll));
+		atomic_dec(&conn->in_ll);
+	}
+
+	return node;
+}
+
 #if defined(CONFIG_BT_CONN_TX)
+static bool tx_complete_one(struct bt_conn *conn, struct bt_conn_tx *tx)
+{
+	unsigned int key = irq_lock();
+	sys_snode_t *node = tx_pending_take(conn, tx);
+
+	if (node != NULL) {
+		sys_slist_append(&conn->tx_complete, node);
+	}
+	irq_unlock(key);
+
+	if (node == NULL) {
+		return false;
+	}
+
+	k_sem_give(bt_conn_get_pkts(conn));
+	bt_conn_tx_notify(conn, false);
+	return true;
+}
+
+void bt_conn_tx_complete(struct bt_conn *conn, uint16_t count)
+{
+	while (count--) {
+		if (!tx_complete_one(conn, NULL)) {
+			LOG_ERR("packets count mismatch");
+			__ASSERT_NO_MSG(0);
+			break;
+		}
+	}
+}
+
 static struct k_work_q *tx_notify_workqueue_get(void)
 {
 #if defined(CONFIG_BT_CONN_TX_NOTIFY_WQ)
@@ -832,6 +881,8 @@ static int send_buf(struct bt_conn *conn, struct net_buf *buf,
 {
 	struct net_buf *frag = NULL;
 	struct bt_conn_tx *tx = NULL;
+	unsigned int key;
+	bool pending;
 	uint8_t flags;
 	int err;
 
@@ -923,8 +974,10 @@ static int send_buf(struct bt_conn *conn, struct net_buf *buf,
 	 * event and our handler will be confused that there is no corresponding
 	 * callback node in the `tx_pending` list.
 	 */
+	key = irq_lock();
 	atomic_inc(&conn->in_ll);
 	sys_slist_append(&conn->tx_pending, &tx->node);
+	irq_unlock(key);
 
 	if (is_iso_tx_conn(conn)) {
 		err = send_iso(conn, frag, flags);
@@ -938,12 +991,20 @@ static int send_buf(struct bt_conn *conn, struct net_buf *buf,
 	}
 
 	if (!err) {
+#if defined(CONFIG_BT_VOICE_OVER_HCI)
+		if (is_sco_conn(conn) && !bt_dev.br.sco_h2c_fc_enabled) {
+			/* No NoCP event is expected. A priority disconnect may have
+			 * already reclaimed this TX context while the driver was sending.
+			 */
+			(void)tx_complete_one(conn, tx);
+		}
+#endif /* CONFIG_BT_VOICE_OVER_HCI */
 		return 0;
 	}
 
-	/* Remove buf from pending list */
-	atomic_dec(&conn->in_ll);
-	(void)sys_slist_find_and_remove(&conn->tx_pending, &tx->node);
+	key = irq_lock();
+	pending = tx_pending_take(conn, tx) != NULL;
+	irq_unlock(key);
 
 	LOG_ERR("Unable to send to driver (err %d)", err);
 
@@ -957,8 +1018,10 @@ static int send_buf(struct bt_conn *conn, struct net_buf *buf,
 	 * be reachable. Make sure that we don't try to use the
 	 * destroyed context later.
 	 */
-	conn_tx_destroy(conn, tx);
-	k_sem_give(bt_conn_get_pkts(conn));
+	if (pending) {
+		conn_tx_destroy(conn, tx);
+		k_sem_give(bt_conn_get_pkts(conn));
+	}
 
 	/* Merge HCI driver errors */
 	return -EIO;
@@ -1549,8 +1612,11 @@ static void process_unack_tx(struct bt_conn *conn)
 	while (1) {
 		struct bt_conn_tx *tx;
 		sys_snode_t *node;
+		unsigned int key;
 
-		node = sys_slist_get(&conn->tx_pending);
+		key = irq_lock();
+		node = tx_pending_take(conn, NULL);
+		irq_unlock(key);
 
 		if (!node) {
 			bt_tx_irq_raise();
@@ -1561,7 +1627,6 @@ static void process_unack_tx(struct bt_conn *conn)
 
 		conn_tx_destroy(conn, tx);
 		k_sem_give(bt_conn_get_pkts(conn));
-		atomic_dec(&conn->in_ll);
 	}
 }
 
@@ -3184,6 +3249,15 @@ static struct bt_conn *acl_conn_new(void)
 static struct bt_conn *sco_conn_new(void)
 {
 	return bt_conn_new(sco_conns, ARRAY_SIZE(sco_conns));
+}
+
+struct bt_conn *bt_conn_lookup_index_sco(uint8_t index)
+{
+	if (index >= ARRAY_SIZE(sco_conns)) {
+		return NULL;
+	}
+
+	return bt_conn_ref(&sco_conns[index]);
 }
 
 struct bt_conn *bt_conn_lookup_addr_sco(const bt_addr_t *peer)
