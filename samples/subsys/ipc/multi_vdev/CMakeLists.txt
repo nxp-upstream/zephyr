@@ -22,9 +22,9 @@ target_sources(app
         src/main.c
         src/resource_table.c
         src/addr_translation.c
-        src/dev_virtio_can.c
-        src/dev_virtio_entropy.c
-        src/dev_virtio_gpio.c
-        src/dev_virtio_i2c.c
-        src/dev_virtio_spi.c
 )
+target_sources_ifdef(CONFIG_MULTI_VDEV_CAN app PRIVATE src/dev_virtio_can.c)
+target_sources_ifdef(CONFIG_MULTI_VDEV_ENTROPY app PRIVATE src/dev_virtio_entropy.c)
+target_sources_ifdef(CONFIG_MULTI_VDEV_GPIO app PRIVATE src/dev_virtio_gpio.c)
+target_sources_ifdef(CONFIG_MULTI_VDEV_I2C app PRIVATE src/dev_virtio_i2c.c)
+target_sources_ifdef(CONFIG_MULTI_VDEV_SPI app PRIVATE src/dev_virtio_spi.c)

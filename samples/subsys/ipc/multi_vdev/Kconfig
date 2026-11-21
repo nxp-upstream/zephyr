@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "Multiple VirtIO devices sample"
+
+menu "VirtIO devices served by the sample"
+
+config MULTI_VDEV_ENTROPY
+	bool "VirtIO entropy device"
+	default y
+	help
+	  Serve a virtio entropy device (VIRTIO_ID_RNG) filled from
+	  sys_rand_get().
+
+config MULTI_VDEV_GPIO
+	bool "VirtIO GPIO device"
+	default y
+	help
+	  Serve a virtio GPIO device backed by the gpio-controller chosen
+	  node.
+
+config MULTI_VDEV_I2C
+	bool "VirtIO I2C device"
+	default y
+	help
+	  Serve a virtio I2C adapter backed by the i2c-controller chosen node.
+
+config MULTI_VDEV_SPI
+	bool "VirtIO SPI device"
+	default y
+	help
+	  Serve a virtio SPI controller backed by the spi-controller chosen
+	  node and its cs-gpios.
+
+config MULTI_VDEV_CAN
+	bool "VirtIO CAN device"
+	default y
+	help
+	  Serve a virtio CAN device. Frames sent by the driver are logged.
+
+endmenu
+
+source "Kconfig.zephyr"

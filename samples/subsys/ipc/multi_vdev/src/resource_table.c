@@ -54,6 +54,7 @@
 		.reserved = 0 \
 	}
 
+#ifdef CONFIG_MULTI_VDEV_GPIO
 const uint8_t v_gpio_names[] = {
 	'G', 'P', 'I', 'O', '0', '0', 0,
 	'G', 'P', 'I', 'O', '0', '1', 0,
@@ -85,6 +86,7 @@ const uint8_t v_gpio_names[] = {
 	'G', 'P', 'I', 'O', '2', '7', 0,
 };
 const size_t v_gpio_names_len = sizeof(v_gpio_names);
+#endif
 
 METAL_PACKED_BEGIN
 struct fw_resource_table {
@@ -92,11 +94,21 @@ struct fw_resource_table {
 	uint32_t offset[RSC_TABLE_NUM_ENTRIES];
 
 	DECL_RSC_TABLE_VDEV(rpmsg, 2);
+#ifdef CONFIG_MULTI_VDEV_ENTROPY
 	DECL_RSC_TABLE_VDEV(entropy, 1);
+#endif
+#ifdef CONFIG_MULTI_VDEV_GPIO
 	DECL_RSC_TABLE_VDEV_CONFIG(gpio, 2, struct virtio_gpio_config);
+#endif
+#ifdef CONFIG_MULTI_VDEV_I2C
 	DECL_RSC_TABLE_VDEV(i2c, 1);
+#endif
+#ifdef CONFIG_MULTI_VDEV_SPI
 	DECL_RSC_TABLE_VDEV_CONFIG(spi, 1, struct virtio_spi_config);
+#endif
+#ifdef CONFIG_MULTI_VDEV_CAN
 	DECL_RSC_TABLE_VDEV_CONFIG(can, 3, struct virtio_can_config);
+#endif
 
 } METAL_PACKED_END __aligned(8) static my_resource_table Z_GENERIC_SECTION(.resource_table) = {
 	.hdr = {
@@ -106,11 +118,21 @@ struct fw_resource_table {
 
 	.offset = {
 		[RSC_TABLE_VDEV_RPMSG] = offsetof(struct fw_resource_table, vdev_rpmsg),
+#ifdef CONFIG_MULTI_VDEV_ENTROPY
 		[RSC_TABLE_VDEV_ENTROPY] = offsetof(struct fw_resource_table, vdev_entropy),
+#endif
+#ifdef CONFIG_MULTI_VDEV_GPIO
 		[RSC_TABLE_VDEV_GPIO] = offsetof(struct fw_resource_table, vdev_gpio),
+#endif
+#ifdef CONFIG_MULTI_VDEV_I2C
 		[RSC_TABLE_VDEV_I2C] = offsetof(struct fw_resource_table, vdev_i2c),
+#endif
+#ifdef CONFIG_MULTI_VDEV_SPI
 		[RSC_TABLE_VDEV_SPI] = offsetof(struct fw_resource_table, vdev_spi),
+#endif
+#ifdef CONFIG_MULTI_VDEV_CAN
 		[RSC_TABLE_VDEV_CAN] = offsetof(struct fw_resource_table, vdev_can),
+#endif
 	},
 
 	.vdev_rpmsg = {
@@ -120,11 +142,14 @@ struct fw_resource_table {
 		.vrings[1] = DEF_VRING_ENTRY(FW_RSC_U32_ADDR_ANY, 8, 1),
 	},
 
+#ifdef CONFIG_MULTI_VDEV_ENTROPY
 	.vdev_entropy = {
 		.vdev = DEF_VDEV_ENTRY(VIRTIO_DEVICE_ID_ENTROPY, 0xE1, 0, 0, 1),
 		.vrings[0] = DEF_VRING_ENTRY(FW_RSC_U32_ADDR_ANY, 1, 0x10),
 	},
+#endif
 
+#ifdef CONFIG_MULTI_VDEV_GPIO
 	.vdev_gpio = {
 		.vdev = DEF_VDEV_ENTRY(VIRTIO_DEVICE_ID_GPIO, 0xE2,
 				       (1 << VIRTIO_GPIO_F_IRQ),
@@ -136,14 +161,18 @@ struct fw_resource_table {
 			.gpio_names_size = sizeof(v_gpio_names),
 		},
 	},
+#endif
 
+#ifdef CONFIG_MULTI_VDEV_I2C
 	.vdev_i2c = {
 		.vdev = DEF_VDEV_ENTRY(VIRTIO_DEVICE_ID_I2C, 0xE3,
 				       (1 << VIRTIO_I2C_F_ZERO_LENGTH_REQUEST),
 				       0, 1),
 		.vrings[0] = DEF_VRING_ENTRY(FW_RSC_U32_ADDR_ANY, 16, 0x30),
 	},
+#endif
 
+#ifdef CONFIG_MULTI_VDEV_SPI
 	.vdev_spi = {
 		.vdev = DEF_VDEV_ENTRY(VIRTIO_DEVICE_ID_SPI, 0xE4, 0,
 				       sizeof(struct virtio_spi_config), 1),
@@ -165,7 +194,9 @@ struct fw_resource_table {
 			.max_cs_inactive_ns = 0,
 		},
 	},
+#endif
 
+#ifdef CONFIG_MULTI_VDEV_CAN
 	.vdev_can = {
 		.vdev = DEF_VDEV_ENTRY(VIRTIO_DEVICE_ID_CAN, 0xE5,
 				       (1 << VIRTIO_CAN_F_CAN_CLASSIC),
@@ -177,6 +208,7 @@ struct fw_resource_table {
 			.status = 0,
 		},
 	},
+#endif
 };
 
 static struct fw_resource_table *resource_table_ptr = &my_resource_table;

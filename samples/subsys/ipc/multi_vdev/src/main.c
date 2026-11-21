@@ -46,11 +46,21 @@ LOG_MODULE_REGISTER(multi_vdev);
 
 enum {
 	SEM_RPMSG,
+#ifdef CONFIG_MULTI_VDEV_ENTROPY
 	SEM_ENTROPY,
+#endif
+#ifdef CONFIG_MULTI_VDEV_GPIO
 	SEM_GPIO,
+#endif
+#ifdef CONFIG_MULTI_VDEV_I2C
 	SEM_I2C,
+#endif
+#ifdef CONFIG_MULTI_VDEV_SPI
 	SEM_SPI,
+#endif
+#ifdef CONFIG_MULTI_VDEV_CAN
 	SEM_CAN,
+#endif
 	NUM_SEMAPHORES
 };
 
@@ -78,6 +88,7 @@ struct app_data {
 		K_KERNEL_STACK_MEMBER(stack_client, 1024);
 	} rpmsg;
 
+#ifdef CONFIG_MULTI_VDEV_ENTROPY
 	// Entropy vdev
 	struct {
 		struct virtio_device *vdev;
@@ -85,7 +96,9 @@ struct app_data {
 		struct k_thread thread;
 		K_KERNEL_STACK_MEMBER(stack, 4096);
 	} entropy;
+#endif
 
+#ifdef CONFIG_MULTI_VDEV_GPIO
 	// GPIO vdev
 	struct {
 		struct virtio_device *vdev;
@@ -95,7 +108,9 @@ struct app_data {
 
 		struct gpio_callback irq_cb;
 	} gpio;
+#endif
 
+#ifdef CONFIG_MULTI_VDEV_I2C
 	// I2C vdev
 	struct {
 		struct virtio_device *vdev;
@@ -103,7 +118,9 @@ struct app_data {
 		struct k_thread thread;
 		K_KERNEL_STACK_MEMBER(stack, 4096);
 	} i2c;
+#endif
 
+#ifdef CONFIG_MULTI_VDEV_SPI
 	// SPI vdev
 	struct {
 		struct virtio_device *vdev;
@@ -111,7 +128,9 @@ struct app_data {
 		struct k_thread thread;
 		K_KERNEL_STACK_MEMBER(stack, 4096);
 	} spi;
+#endif
 
+#ifdef CONFIG_MULTI_VDEV_CAN
 	// CAN vdev
 	struct {
 		struct virtio_device *vdev;
@@ -119,6 +138,7 @@ struct app_data {
 		struct k_thread thread;
 		K_KERNEL_STACK_MEMBER(stack, 4096);
 	} can;
+#endif
 
 	struct k_sem sem[NUM_SEMAPHORES];
 } static data_inst;
@@ -325,6 +345,7 @@ static void rpmsg_thread(void *p1, void *p2, void *p3)
 	}
 }
 
+#ifdef CONFIG_MULTI_VDEV_ENTROPY
 /*******************************************************************************
  ********************************* ENTROPY *************************************
  ******************************************************************************/
@@ -405,6 +426,9 @@ static void entropy_thread(void *p1, void *p2, void *p3)
 	}
 }
 
+#endif /* CONFIG_MULTI_VDEV_ENTROPY */
+
+#ifdef CONFIG_MULTI_VDEV_GPIO
 /*******************************************************************************
  ************************************* GPIO ************************************
  ******************************************************************************/
@@ -684,6 +708,9 @@ static void gpio_thread(void *p1, void *p2, void *p3)
 	}
 }
 
+#endif /* CONFIG_MULTI_VDEV_GPIO */
+
+#ifdef CONFIG_MULTI_VDEV_I2C
 /*******************************************************************************
  ************************************* I2C *************************************
  ******************************************************************************/
@@ -801,6 +828,9 @@ static void i2c_thread(void *p1, void *p2, void *p3)
 	}
 }
 
+#endif /* CONFIG_MULTI_VDEV_I2C */
+
+#ifdef CONFIG_MULTI_VDEV_SPI
 /*******************************************************************************
  ************************************* SPI *************************************
  ******************************************************************************/
@@ -990,6 +1020,9 @@ static void spi_thread(void *p1, void *p2, void *p3)
 	}
 }
 
+#endif /* CONFIG_MULTI_VDEV_SPI */
+
+#ifdef CONFIG_MULTI_VDEV_CAN
 /*******************************************************************************
  ************************************* CAN *************************************
  ******************************************************************************/
@@ -1082,6 +1115,8 @@ static void can_thread(void *p1, void *p2, void *p3)
 	}
 }
 
+#endif /* CONFIG_MULTI_VDEV_CAN */
+
 /*******************************************************************************
  ************************************* IPM *************************************
  ******************************************************************************/
@@ -1169,42 +1204,71 @@ static int init_vdevs(struct app_data *data)
 			      VDEV_THREAD_PRIORITY, 0, K_NO_WAIT);
 	k_thread_name_set(tid, "rpmsg");
 
+#ifdef CONFIG_MULTI_VDEV_ENTROPY
 	tid = k_thread_create(&data->entropy.thread, data->entropy.stack,
 			      K_THREAD_STACK_SIZEOF(data->entropy.stack),
 			      entropy_thread,
 			      (void *)data, (void *)&data->sem[SEM_ENTROPY], NULL,
 			      VDEV_THREAD_PRIORITY, 0, K_NO_WAIT);
 	k_thread_name_set(tid, "entropy");
+#endif
 
+#ifdef CONFIG_MULTI_VDEV_GPIO
 	tid = k_thread_create(&data->gpio.thread, data->gpio.stack,
 			      K_THREAD_STACK_SIZEOF(data->gpio.stack),
 			      gpio_thread,
 			      (void *)data, (void *)&data->sem[SEM_GPIO], NULL,
 			      VDEV_THREAD_PRIORITY, 0, K_NO_WAIT);
 	k_thread_name_set(tid, "gpio");
+#endif
 
+#ifdef CONFIG_MULTI_VDEV_I2C
 	tid = k_thread_create(&data->i2c.thread, data->i2c.stack,
 			      K_THREAD_STACK_SIZEOF(data->i2c.stack),
 			      i2c_thread,
 			      (void *)data, (void *)&data->sem[SEM_I2C], NULL,
 			      VDEV_THREAD_PRIORITY, 0, K_NO_WAIT);
 	k_thread_name_set(tid, "i2c");
+#endif
 
+#ifdef CONFIG_MULTI_VDEV_SPI
 	tid = k_thread_create(&data->spi.thread, data->spi.stack,
 			      K_THREAD_STACK_SIZEOF(data->spi.stack),
 			      spi_thread,
 			      (void *)data, (void *)&data->sem[SEM_SPI], NULL,
 			      VDEV_THREAD_PRIORITY, 0, K_NO_WAIT);
 	k_thread_name_set(tid, "spi");
+#endif
 
+#ifdef CONFIG_MULTI_VDEV_CAN
 	tid = k_thread_create(&data->can.thread, data->can.stack,
 			      K_THREAD_STACK_SIZEOF(data->can.stack),
 			      can_thread,
 			      (void *)data, (void *)&data->sem[SEM_CAN], NULL,
 			      VDEV_THREAD_PRIORITY, 0, K_NO_WAIT);
 	k_thread_name_set(tid, "can");
+#endif
 
 	return 0;
+}
+
+/*
+ * Print the position of each enabled device among the vdev entries of the
+ * resource table, which the host's devicetree refers to (for example the
+ * reg of a vdev node).
+ */
+static void log_vdev_indexes(void)
+{
+	unsigned int i;
+
+	for (i = 0; i < RSC_TABLE_NUM_ENTRIES; i++) {
+		const struct fw_rsc_vdev *rsc_vdev = resource_table_get_vdev(i);
+
+		if (rsc_vdev) {
+			LOG_INF("vdev%u: virtio device id %u, %u vrings", i,
+				(unsigned int)rsc_vdev->id, rsc_vdev->num_of_vrings);
+		}
+	}
 }
 
 int main(void)
@@ -1220,6 +1284,7 @@ int main(void)
 	}
 
 	resource_table_init();
+	log_vdev_indexes();
 
 	data->ipm_handle = DEVICE_DT_GET(DT_CHOSEN(zephyr_ipc));
 
