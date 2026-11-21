@@ -14,6 +14,7 @@
 #include "virtio_gpio.h"
 #include "virtio_i2c.h"
 #include "virtio_spi.h"
+#include "virtio_net.h"
 
 #include "app_virtio_config.h"
 #include "dev_virtio_common.h"
@@ -43,6 +44,15 @@
 		.config_len = _config_len, \
 		.status = 0, \
 		.num_of_vrings = _n_vrings \
+	}
+
+#define DEF_VRING_ENTRY_ALIGN(_da, _align, _n_buffers, _notify_id) \
+	{ \
+		.da = _da, \
+		.align = _align, \
+		.num = _n_buffers, \
+		.notifyid = _notify_id, \
+		.reserved = 0 \
 	}
 
 #define DEF_VRING_ENTRY(_da, _n_buffers, _notify_id) \
@@ -109,6 +119,9 @@ struct fw_resource_table {
 #ifdef CONFIG_MULTI_VDEV_CAN
 	DECL_RSC_TABLE_VDEV_CONFIG(can, 3, struct virtio_can_config);
 #endif
+#ifdef CONFIG_MULTI_VDEV_NET
+	DECL_RSC_TABLE_VDEV_CONFIG(net, 2, struct virtio_net_config);
+#endif
 
 } METAL_PACKED_END __aligned(8) static my_resource_table Z_GENERIC_SECTION(.resource_table) = {
 	.hdr = {
@@ -132,6 +145,9 @@ struct fw_resource_table {
 #endif
 #ifdef CONFIG_MULTI_VDEV_CAN
 		[RSC_TABLE_VDEV_CAN] = offsetof(struct fw_resource_table, vdev_can),
+#endif
+#ifdef CONFIG_MULTI_VDEV_NET
+		[RSC_TABLE_VDEV_NET] = offsetof(struct fw_resource_table, vdev_net),
 #endif
 	},
 
@@ -209,7 +225,33 @@ struct fw_resource_table {
 		},
 	},
 #endif
+
+#ifdef CONFIG_MULTI_VDEV_NET
+	.vdev_net = {
+		.vdev = DEF_VDEV_ENTRY(VIRTIO_DEVICE_ID_NET, 0xE6,
+				       (1 << VIRTIO_NET_F_MAC),
+				       sizeof(struct virtio_net_config), 2),
+		/*
+		 * 128 entries; an alignment of 64 keeps the used ring, which
+		 * the device writes, off the cache lines of the available
+		 * ring, which the driver writes.
+		 */
+		.vrings[0] = DEF_VRING_ENTRY_ALIGN(FW_RSC_U32_ADDR_ANY, 64, 128, 0x60),
+		.vrings[1] = DEF_VRING_ENTRY_ALIGN(FW_RSC_U32_ADDR_ANY, 64, 128, 0x61),
+		.config = {
+			.mac = DT_PROP(V_NET_NODE, driver_mac_address),
+		},
+	},
+#endif
 };
+
+#ifdef CONFIG_MULTI_VDEV_NET
+#if DT_NODE_HAS_PROP(V_NET_NODE, vdev_index)
+BUILD_ASSERT(RSC_TABLE_VDEV_NET == DT_PROP(V_NET_NODE, vdev_index),
+	     "The network device is not at the vdev index its devicetree node "
+	     "expects: turn off device modules placed before it");
+#endif
+#endif
 
 static struct fw_resource_table *resource_table_ptr = &my_resource_table;
 

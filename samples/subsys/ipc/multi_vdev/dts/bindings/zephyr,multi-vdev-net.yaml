@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Network device served by the multi_vdev sample as a virtio-net device
+  through the remoteproc resource table. The Zephyr side of the link uses
+  local-mac-address or zephyr,random-mac-address; the driver side gets
+  driver-mac-address through the virtio config space.
+
+compatible: "zephyr,multi-vdev-net"
+
+include: ethernet-controller.yaml
+
+properties:
+  memory-region:
+    type: phandle
+    required: true
+    description: |
+      Region every buffer address handed over by the driver must lie in,
+      normally the DMA pool the host attaches to this device.
+
+  driver-mac-address:
+    type: uint8-array
+    required: true
+    description: MAC address offered to the driver in the config space.
+
+  vdev-index:
+    type: int
+    description: |
+      Position the host expects for this device among the vdev entries of
+      the resource table, for example the reg of the vdev node in the
+      Linux devicetree. Checked at build time.

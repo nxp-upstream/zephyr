@@ -16,6 +16,11 @@
 #include <zephyr/drivers/ipm.h>
 #include <zephyr/drivers/spi.h>
 #include <zephyr/random/random.h>
+#ifdef CONFIG_MULTI_VDEV_NET
+#include <zephyr/net/ethernet.h>
+#include <zephyr/net/net_if.h>
+#include <zephyr/net/net_pkt.h>
+#endif
 
 #include <metal/sys.h>
 #include <metal/io.h>
@@ -36,6 +41,7 @@ LOG_MODULE_REGISTER(multi_vdev);
 #include "dev_virtio_i2c.h"
 #include "dev_virtio_spi.h"
 #include "dev_virtio_can.h"
+#include "dev_virtio_net.h"
 
 #include "app_virtio_config.h"
 #include "dev_virtio_common.h"
@@ -60,6 +66,9 @@ enum {
 #endif
 #ifdef CONFIG_MULTI_VDEV_CAN
 	SEM_CAN,
+#endif
+#ifdef CONFIG_MULTI_VDEV_NET
+	SEM_NET,
 #endif
 	NUM_SEMAPHORES
 };
@@ -138,6 +147,26 @@ struct app_data {
 		struct k_thread thread;
 		K_KERNEL_STACK_MEMBER(stack, 4096);
 	} can;
+#endif
+
+#ifdef CONFIG_MULTI_VDEV_NET
+	// Net vdev
+	struct {
+		struct virtio_device *vdev;
+		struct dev_virtio_net_device dev_ctx;
+		struct k_thread thread;
+		K_KERNEL_STACK_MEMBER(stack, 4096);
+
+		struct net_if *iface;
+		/* Serializes the send path with changes of the virtqueues */
+		struct k_mutex lock;
+		bool ready;
+		uint8_t mac[NET_ETH_ADDR_LEN];
+#ifdef CONFIG_NET_STATISTICS_ETHERNET
+		uint32_t tx_not_ready;
+		struct net_stats_eth stats;
+#endif
+	} net;
 #endif
 
 	struct k_sem sem[NUM_SEMAPHORES];
@@ -1117,6 +1146,195 @@ static void can_thread(void *p1, void *p2, void *p3)
 
 #endif /* CONFIG_MULTI_VDEV_CAN */
 
+#ifdef CONFIG_MULTI_VDEV_NET
+/*******************************************************************************
+ ************************************* NET *************************************
+ ******************************************************************************/
+BUILD_ASSERT(DT_NODE_EXISTS(V_NET_NODE), "The network device needs a zephyr,multi-vdev-net node");
+
+#define NET_POOL_NODE		DT_PHANDLE(V_NET_NODE, memory_region)
+
+static const struct net_eth_mac_config net_mac_config = NET_ETH_MAC_DT_CONFIG_INIT(V_NET_NODE);
+
+static void net_reset_callback(struct virtio_device *vdev)
+{
+	LOG_INF("[NET] reset callback");
+}
+
+static int net_dev_init(const struct device *dev)
+{
+	struct app_data *data = dev->data;
+	int ret;
+
+	k_mutex_init(&data->net.lock);
+
+	ret = net_eth_mac_load(&net_mac_config, data->net.mac);
+	if (ret) {
+		LOG_ERR("[NET] No MAC address configured: %d", ret);
+		return ret;
+	}
+
+	return 0;
+}
+
+static void net_iface_init(struct net_if *iface)
+{
+	struct app_data *data = net_if_get_device(iface)->data;
+
+	data->net.iface = iface;
+	net_if_set_link_addr(iface, data->net.mac, sizeof(data->net.mac), NET_LINK_ETHERNET);
+	ethernet_init(iface);
+
+	/* No carrier until the driver has set DRIVER_OK */
+	net_if_carrier_off(iface);
+}
+
+static enum ethernet_hw_caps net_get_capabilities(const struct device *dev,
+						  struct net_if *iface)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(iface);
+
+	/* A shared memory link has no line speed to report */
+	return 0;
+}
+
+#ifdef CONFIG_NET_STATISTICS_ETHERNET
+/*
+ * Ethernet statistics from the point of view of the Zephyr interface: rx
+ * is what the driver transmitted, tx is what the driver received.
+ */
+static struct net_stats_eth *net_get_stats(const struct device *dev, struct net_if *iface)
+{
+	struct app_data *data = dev->data;
+	struct net_stats_eth *st = &data->net.stats;
+	struct dev_virtio_net_stats dst;
+
+	ARG_UNUSED(iface);
+
+	k_mutex_lock(&data->net.lock, K_FOREVER);
+	dst = data->net.dev_ctx.stats;
+	k_mutex_unlock(&data->net.lock);
+
+	st->pkts.rx = dst.tx_frames;
+	st->bytes.received = dst.tx_bytes;
+	st->error_details.rx_short_length_errors = dst.tx_short;
+	st->error_details.rx_long_length_errors = dst.tx_long;
+	st->errors.rx = dst.tx_short + dst.tx_long + dst.tx_stack_drops;
+	st->pkts.tx = dst.rx_frames;
+	st->bytes.sent = dst.rx_bytes;
+	st->tx_dropped = dst.rx_no_buffer + dst.rx_bad_buffer + data->net.tx_not_ready;
+	st->errors.tx = st->tx_dropped;
+
+	return st;
+}
+#endif
+
+/* Frame from the Zephyr network stack: pass it to the receive queue of the driver */
+static int net_send(const struct device *dev, struct net_pkt *pkt)
+{
+	struct app_data *data = dev->data;
+	int ret;
+
+	k_mutex_lock(&data->net.lock, K_FOREVER);
+	if (!data->net.ready) {
+#ifdef CONFIG_NET_STATISTICS_ETHERNET
+		data->net.tx_not_ready++;
+#endif
+		ret = -ENETDOWN;
+	} else {
+		ret = dev_virtio_net_receive(&data->net.dev_ctx, pkt);
+	}
+	k_mutex_unlock(&data->net.lock);
+
+	return ret;
+}
+
+static DEVICE_API(ethernet, net_eth_api) = {
+	.iface_api.init = net_iface_init,
+	.get_capabilities = net_get_capabilities,
+#ifdef CONFIG_NET_STATISTICS_ETHERNET
+	.get_stats = net_get_stats,
+#endif
+	.send = net_send,
+};
+
+ETH_NET_DEVICE_DT_DEFINE(V_NET_NODE, net_dev_init, NULL, &data_inst, NULL,
+			 CONFIG_ETH_INIT_PRIORITY, &net_eth_api, NET_ETH_MTU);
+
+static int init_net(struct app_data *data)
+{
+	const struct fw_rsc_vdev *rsc_vdev;
+	int ret;
+
+	rsc_vdev = resource_table_get_vdev(RSC_TABLE_VDEV_NET);
+	if (!rsc_vdev) {
+		LOG_ERR("[NET] Failed to find vdev");
+		return -1;
+	}
+
+	data->net.vdev = rproc_virtio_create_vdev(VIRTIO_DEV_DEVICE,
+						  rsc_vdev->notifyid,
+						  (void *)rsc_vdev,
+						  &data->mr_rsc_table,
+						  (void *)data,
+						  vdev_notify,
+						  net_reset_callback);
+	if (!data->net.vdev) {
+		LOG_ERR("[NET] Failed to create vdev");
+		return -1;
+	}
+
+	LOG_INF("[NET] Wait for remote driver to be ready...");
+	rproc_virtio_wait_remote_ready(data->net.vdev);
+
+	ret = init_vrings(RSC_TABLE_VDEV_NET, data->net.vdev,
+			  VIRTIO_NET_VRINGS, &data->mr_shm);
+	if (ret != 0) {
+		LOG_ERR("[NET] Failed to init vrings: %d", ret);
+		return ret;
+	}
+
+	k_mutex_lock(&data->net.lock, K_FOREVER);
+	ret = dev_virtio_net_init_vdev(&data->net.dev_ctx, data->net.vdev, data->net.iface,
+				       DT_REG_ADDR(NET_POOL_NODE), DT_REG_SIZE(NET_POOL_NODE),
+				       &data->mr_shm);
+	data->net.ready = (ret == 0);
+	k_mutex_unlock(&data->net.lock);
+	if (ret) {
+		LOG_ERR("[NET] Failed to init vdev: %d", ret);
+		return ret;
+	}
+
+	net_eth_carrier_on(data->net.iface);
+
+	LOG_INF("[NET] vdev ready");
+
+	return 0;
+}
+
+static void net_thread(void *p1, void *p2, void *p3)
+{
+	struct app_data *data = p1;
+	struct k_sem *sem = p2;
+	int ret;
+
+	ARG_UNUSED(p3);
+
+	ret = init_net(data);
+	if (ret)
+		return;
+
+	for (;;) {
+		/* A frame waiting for a net_pkt is retried after a short delay */
+		k_sem_take(sem, dev_virtio_net_tx_pending(&data->net.dev_ctx) ?
+				K_MSEC(DEV_VIRTIO_NET_RETRY_MS) : K_FOREVER);
+		rproc_virtio_notified(data->net.vdev, RSC_NOTIFY_ID_ANY);
+	}
+}
+
+#endif /* CONFIG_MULTI_VDEV_NET */
+
 /*******************************************************************************
  ************************************* IPM *************************************
  ******************************************************************************/
@@ -1247,6 +1465,15 @@ static int init_vdevs(struct app_data *data)
 			      (void *)data, (void *)&data->sem[SEM_CAN], NULL,
 			      VDEV_THREAD_PRIORITY, 0, K_NO_WAIT);
 	k_thread_name_set(tid, "can");
+#endif
+
+#ifdef CONFIG_MULTI_VDEV_NET
+	tid = k_thread_create(&data->net.thread, data->net.stack,
+			      K_THREAD_STACK_SIZEOF(data->net.stack),
+			      net_thread,
+			      (void *)data, (void *)&data->sem[SEM_NET], NULL,
+			      VDEV_THREAD_PRIORITY, 0, K_NO_WAIT);
+	k_thread_name_set(tid, "net");
 #endif
 
 	return 0;

@@ -37,6 +37,15 @@ config MULTI_VDEV_CAN
 	help
 	  Serve a virtio CAN device. Frames sent by the driver are logged.
 
+config MULTI_VDEV_NET
+	bool "VirtIO network device"
+	depends on NETWORKING && NET_L2_ETHERNET
+	depends on DT_HAS_ZEPHYR_MULTI_VDEV_NET_ENABLED
+	help
+	  Serve a virtio network device (VIRTIO_ID_NET) and register it as a
+	  Zephyr Ethernet interface, described by a zephyr,multi-vdev-net
+	  devicetree node. Its resource table entry is the last one.
+
 endmenu
 
 source "Kconfig.zephyr"

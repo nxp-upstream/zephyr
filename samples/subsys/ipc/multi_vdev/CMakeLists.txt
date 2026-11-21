@@ -28,3 +28,4 @@ target_sources_ifdef(CONFIG_MULTI_VDEV_ENTROPY app PRIVATE src/dev_virtio_entrop
 target_sources_ifdef(CONFIG_MULTI_VDEV_GPIO app PRIVATE src/dev_virtio_gpio.c)
 target_sources_ifdef(CONFIG_MULTI_VDEV_I2C app PRIVATE src/dev_virtio_i2c.c)
 target_sources_ifdef(CONFIG_MULTI_VDEV_SPI app PRIVATE src/dev_virtio_spi.c)
+target_sources_ifdef(CONFIG_MULTI_VDEV_NET app PRIVATE src/dev_virtio_net.c)
