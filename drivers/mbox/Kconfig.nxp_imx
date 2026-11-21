@@ -7,3 +7,19 @@ config MBOX_NXP_IMX_MU
 	depends on DT_HAS_NXP_MBOX_IMX_MU_ENABLED
 	help
 	  Driver for NXP i.MX Message Unit.
+
+config MBOX_NXP_IMX_MU_TX_NO_WAIT
+	bool "Return -EBUSY instead of waiting for the remote to read"
+	depends on MBOX_NXP_IMX_MU
+	help
+	  By default a data transfer waits, without a time limit, until the
+	  remote side has read the previous word of the channel. With this
+	  option mbox_send() returns -EBUSY at once when that word is still
+	  unread, as the MBOX API describes, and sends nothing. Use it when
+	  the remote may stop reading, for example a rebooting host, and a
+	  word that is still pending already serves as notification. Users
+	  that carry information in the data word must then retry, so the
+	  default stays the waiting behaviour.
+
+	  Signalling transfers (no data) are not affected: they never wait,
+	  and a signal that is still pending is reported as success.

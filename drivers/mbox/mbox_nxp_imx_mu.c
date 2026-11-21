@@ -9,6 +9,7 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/mbox.h>
 #include <zephyr/irq.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/util_macro.h>
 #include <zephyr/sys/device_mmio.h>
 #include <fsl_mu.h>
@@ -41,11 +42,16 @@ const static uint32_t g_gen_int_trig_mask[MU_MAX_CHANNELS] = {
 const static uint32_t g_rx_flag_mask[MU_MAX_CHANNELS] = {kMU_Rx0FullFlag, kMU_Rx1FullFlag,
 							 kMU_Rx2FullFlag, kMU_Rx3FullFlag};
 
+const static uint32_t g_tx_empty_mask[MU_MAX_CHANNELS] = {kMU_Tx0EmptyFlag, kMU_Tx1EmptyFlag,
+							  kMU_Tx2EmptyFlag, kMU_Tx3EmptyFlag};
+
 struct nxp_imx_mu_data {
 	DEVICE_MMIO_RAM;
 	mbox_callback_t cb[MU_MAX_CHANNELS];
 	void *user_data[MU_MAX_CHANNELS];
 	uint32_t received_data;
+	/* Serializes the transmit check and write with MBOX_NXP_IMX_MU_TX_NO_WAIT */
+	struct k_spinlock tx_lock;
 };
 
 struct nxp_imx_mu_config {
@@ -59,7 +65,11 @@ static inline MU_Type *get_base(const struct device *dev)
 
 static int nxp_imx_mu_send(const struct device *dev, uint32_t channel, const struct mbox_msg *msg)
 {
+	struct nxp_imx_mu_data *data = dev->data;
+	MU_Type *base = get_base(dev);
 	uint32_t __aligned(4) data32;
+	k_spinlock_key_t key;
+	int ret = 0;
 
 	if (channel >= MU_MAX_CHANNELS) {
 		return -EINVAL;
@@ -93,8 +103,23 @@ static int nxp_imx_mu_send(const struct device *dev, uint32_t channel, const str
 
 	/* memcpy to avoid issues when msg->data is not word-aligned. */
 	memcpy(&data32, msg->data, msg->size);
-	MU_SendMsg(get_base(dev), channel, data32);
-	return 0;
+
+	if (!IS_ENABLED(CONFIG_MBOX_NXP_IMX_MU_TX_NO_WAIT)) {
+		/* Waits until the remote has read the previous word */
+		MU_SendMsg(base, channel, data32);
+		return 0;
+	}
+
+	key = k_spin_lock(&data->tx_lock);
+	if ((MU_GetStatusFlags(base) & g_tx_empty_mask[channel]) == 0U) {
+		/* The remote has not read the previous word yet */
+		ret = -EBUSY;
+	} else {
+		MU_SendMsgNonBlocking(base, channel, data32);
+	}
+	k_spin_unlock(&data->tx_lock, key);
+
+	return ret;
 }
 
 static int nxp_imx_mu_register_callback(const struct device *dev, uint32_t channel,

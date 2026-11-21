@@ -22,3 +22,12 @@ tests:
       - s32z2xxdc2@D/s32z270/rtu1
     extra_configs:
       - CONFIG_TEST_SINGLE_CPU=y
+  drivers.mbox.mbox_data.nxp_imx_mu_tx_no_wait:
+    sysbuild: true
+    platform_allow:
+      - mimxrt1170_evk/mimxrt1176/cm7
+      - mimxrt1160_evk/mimxrt1166/cm7
+    integration_platforms:
+      - mimxrt1170_evk/mimxrt1176/cm7
+    extra_configs:
+      - CONFIG_MBOX_NXP_IMX_MU_TX_NO_WAIT=y
