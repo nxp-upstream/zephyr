@@ -124,6 +124,29 @@ The configuration fragments passed via ``EXTRA_CONF_FILE`` are applied in order:
    default. The host SPI controller pinmux and GPIO assignments are provided by
    the board-specific overlay in ``boards/<board>.overlay``.
 
+RCP Bring-up
+************
+
+The IW612/IW610 firmware, which also runs the IEEE 802.15.4 radio, is uploaded
+over the Bluetooth H:4 UART by the NXP HCI driver during ``bt_enable()``. The
+RCP SPI interface is built with
+:kconfig:option:`CONFIG_HDLC_RCP_IF_SPI_DEFERRED_INIT` and is started by the
+shield code (:kconfig:option:`CONFIG_NXP_M2_IEEE802154_RCP_START`, enabled by
+default), so no application code is needed. A dedicated thread:
+
+- calls ``bt_enable()``, unless
+  :kconfig:option:`CONFIG_NXP_M2_IEEE802154_APP_CALLS_BT_ENABLE` is enabled,
+  then waits until the Bluetooth stack is ready;
+- waits :kconfig:option:`CONFIG_NXP_M2_IEEE802154_RCP_START_DELAY`;
+- drives the ``nxp-m2-spi-enable-gpios`` line of the ``zephyr,user`` node, if
+  any, to route the IEEE 802.15.4 SPI lines;
+- initializes the HDLC RCP interface and brings the OpenThread interface up.
+
+Applications that call ``bt_enable()`` themselves, such as Matter, must enable
+:kconfig:option:`CONFIG_NXP_M2_IEEE802154_APP_CALLS_BT_ENABLE`. Bluetooth stays
+enabled; the RCP interface is started once the application's ``bt_enable()``
+has completed.
+
 Pin Assignments (MIMXRT1060-EVK Rev-C)
 **************************************
 
@@ -151,6 +174,10 @@ On the MIMXRT1060-EVK Rev-C the RCP link uses LPSPI4 with the following signals:
    * - SPI INT
      - GPIO_B0_04 (GPIO2.04)
      - RCP host interrupt, active low
+   * - SPI enable
+     - PCAL6408A (LPI2C1, address 0x20) pin 0
+     - Routes the RCP SPI lines to the M.2 connector, driven by the shield
+       code through ``nxp-m2-spi-enable-gpios`` of the ``zephyr,user`` node
 
 .. note::
    The board overlay disables the LCD interface (``&lcdif``) to free the
