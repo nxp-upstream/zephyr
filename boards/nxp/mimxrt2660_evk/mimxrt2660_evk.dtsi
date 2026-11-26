@@ -162,3 +162,7 @@
 		status = "okay";
 	};
 };
+
+m2_hci_bt_uart: &lpuart2 {};
+
+m2_wifi_sdio: &usdhc1 {};
