@@ -99,6 +99,49 @@ Serial Port
 
 The MCXE32B LPUART5 is used for the console.
 
+Power Management
+================
+
+The only low-power mode is standby, exposed through :c:func:`sys_poweroff`
+on CPU0 with :kconfig:option:`CONFIG_POWEROFF`. Wake-up causes a functional
+reset, not a resume. Only the 32 KiB standby SRAM retains its contents.
+
+Before power-off, applications must cooperatively stop CPU1 and gate its clock,
+and stop peripheral and DMA activity. The power-off hook rejects an enabled
+CPU1 rather than interrupting its work.
+
+RTC timeout and WKPU-capable GPIO inputs can wake the device. Set
+:kconfig:option:`CONFIG_WUC` to ``y`` and enable the WKPU wake-up controller
+in an application overlay:
+
+.. code-block:: devicetree
+
+   &wkpu_wuc {
+           status = "okay";
+   };
+
+For RTC wake-up, enable :kconfig:option:`CONFIG_COUNTER` and use undivided
+SIRC. The board selects SIRC by default, but the divided RTC clock stops in
+standby. Set the prescaler to ``1`` in the overlay:
+
+.. code-block:: devicetree
+
+   &rtc {
+           clock-source = <1>; /* SIRC */
+           prescaler = <1>;
+   };
+
+When :kconfig:option:`CONFIG_PM_DEVICE` is enabled, enable RTC wake-up with
+:c:func:`pm_device_wakeup_enable` before arming the alarm.
+
+For GPIO wake-up, enable :kconfig:option:`CONFIG_GPIO` and the pin's GPIO
+port. Select WKPU with ``NXP_SIUL2_GPIO_INT_WKPU`` in the GPIO spec and pass
+``GPIO_INT_WAKEUP`` when configuring the interrupt. This arms the wake-up
+request and retains the input pad configuration. PTD5
+(SW3) is not a WKPU input. The
+:zephyr:code-sample:`frdm-mcxe31b-system-off` sample demonstrates RTC and PTE0
+(Arduino D12) wake-up, including a sysbuild dual-core shutdown handshake.
+
 Programming and Debugging
 *************************
 
