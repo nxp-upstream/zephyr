@@ -1,0 +1,22 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&nxp_mipi_csi {
+	/* RXHS_SETTLE values for the board's 54 MHz CSI escape clock. */
+	nxp,hs-settle = <34 17 8>;
+};
+
+&mipi_csi2rx_ep_in {
+	link-frequencies = <96000000 192000000 384000000>;
+};
+
+&reformatter {
+	status = "okay";
+};
+
+&isi {
+	status = "okay";
+};
