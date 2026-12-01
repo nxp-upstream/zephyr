@@ -1,0 +1,30 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig VIDEO_NXP_IMX9_CSI_FORMATTER
+	bool "NXP i.MX9 CSI pixel formatter video bridge"
+	default y
+	depends on DT_HAS_FSL_IMX95_CSI_FORMATTER_ENABLED
+	select CLOCK_CONTROL
+	select SYSCON
+	help
+	  Format CSI-2 receiver data for the i.MX9 Pixel Link. One VC0 stream
+	  and one downstream video device are supported per CSI formatter.
+
+if VIDEO_NXP_IMX9_CSI_FORMATTER
+
+config VIDEO_NXP_IMX9_CSI_FORMATTER_INIT_PRIORITY
+	int "Initialization priority"
+	default 59
+	help
+	  Initialize the formatter before the downstream video device.
+	  The upstream receiver is configured when video APIs are called.
+
+config VIDEO_NXP_IMX9_CSI_FORMATTER_CAPS_HEAP_SIZE
+	int "Heap size for video format capabilities"
+	default 2048
+	help
+	  Shared heap for filtering and translating upstream format capabilities.
+	  It must hold the capabilities for all enabled CSI formatter instances.
+
+endif # VIDEO_NXP_IMX9_CSI_FORMATTER
