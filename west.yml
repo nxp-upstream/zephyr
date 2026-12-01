@@ -321,7 +321,7 @@ manifest:
         - hal
     - name: libpeer
       url: https://github.com/chemag/libpeer
-      revision: 1087157e8836cf70226ecf344db347b6474976b9
+      revision: b5b0e0448c90089c6e29e2cf078f6da591237e4c
       path: modules/lib/libpeer
       submodules:
         - path: third_party/libsrtp
