@@ -1,0 +1,33 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  NXP i.MX95 CSI pixel formatter, a video bridge between a CSI-2 receiver's
+  IDI output and Pixel Link. The device is a child of the Camera CSR syscon.
+  Its register window starts at offset 0x20 (CSI0) or 0x120 (CSI1) and has
+  size 0x100. The parent's ranges property maps these offsets to Camera CSR.
+
+compatible: "fsl,imx95-csi-formatter"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+    description: Camera CSR APB interface clock
+
+child-binding:
+  child-binding:
+    child-binding:
+      include: video-interfaces.yaml
+      properties:
+        virtual-channel:
+          type: int
+          const: 0
+          default: 0
+          description: |
+            CSI or Pixel Link virtual channel. Defaults to VC0, the only
+            virtual channel supported by this driver.
