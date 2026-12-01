@@ -34,6 +34,9 @@ tests:
   drivers.video.mcux_isi.build:
     platform_allow:
       - imx95_evk/mimx9596/m7
+      - mimxrt2660_evk/mimxrt2663/cm85
+    extra_args:
+      - platform:mimxrt2660_evk/mimxrt2663/cm85:SHIELD="nxp_btb44_ov5640"
   drivers.video.mcux_mipi_csi2rx.build:
     platform_allow:
       - mimxrt1170_evk/mimxrt1176/cm7
