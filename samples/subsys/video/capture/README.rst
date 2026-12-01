@@ -24,6 +24,10 @@ Supported boards and camera modules include:
 - :zephyr:board:`mimxrt1170_evk`
   with an `OV5640 camera module`_
 
+- :zephyr:board:`mimxrt2660_evk`
+  with an `OV5640 camera module`_ and the RK055MHD091A0-CTG MIPI DSI panel
+  (``rk055hdmipi4ma0`` shield, HX8394 controller).
+
 - :zephyr:board:`frdm_mcxn947`
   with any ``arducam,dvp-20pin-connector`` camera module such as :ref:`dvp_20pin_ov7670`.
 
@@ -49,6 +53,12 @@ USB debug connector (J41) in order to get console output via the freelink interf
 On :zephyr:board:`mimxrt1170_evk`, the OV5640 camera module should be plugged into the
 J2 camera connector. A USB cable should be connected from a host to the micro
 USB debug connector (J11) in order to get console output via the daplink interface.
+
+On :zephyr:board:`mimxrt2660_evk`, connect the OV5640 camera module to J8 and
+the RK055MHD091A0-CTG display to the MIPI display connector, J19.
+CSI/DSI differential lanes use dedicated PHY pads, not parallel CSI or
+DCIF pinmux groups. LPI2C0 uses PIO2_12/PIO2_13; the display backlight uses
+GPIO1_28. Camera and panel reset/power signals use the board's IO expanders.
 
 On :zephyr:board:`stm32h7b3i_dk`, connect the :ref:`st_b_cams_omv_mb1683` shield to the
 board on CN7 connector. A USB cable should be connected from a host to the micro USB
@@ -83,6 +93,22 @@ For :zephyr:board:`mimxrt1170_evk`, build this sample application with the follo
    :shield: nxp_btb44_ov5640,rk055hdmipi4ma0
    :goals: build
    :compact:
+
+For :zephyr:board:`mimxrt2660_evk`, use the CSI receiver, pixel reformatter and ISI
+memory capture path with the MIPI DSI display:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/subsys/video/capture
+   :board: mimxrt2660_evk/mimxrt2663/cm85
+   :shield: nxp_btb44_ov5640,rk055hdmipi4ma0
+   :goals: build
+   :compact:
+
+The board configuration captures 640x480 RGB565 frames on CSI VC0. Four capture
+buffers use a non-cacheable 4 MB PSRAM region; the remaining 28 MB contains the
+application and display framebuffers. The DCIF driver copies the smaller camera
+frame into its double-buffered panel framebuffer before the sample requeues it.
+This path does not use direct ISI-to-display Pixel Link streaming.
 
 For :zephyr:board:`arduino_nicla_vision`, build this sample application with the following
 commands:
