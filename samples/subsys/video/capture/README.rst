@@ -24,6 +24,9 @@ Supported boards and camera modules include:
 - :zephyr:board:`mimxrt1170_evk`
   with an `OV5640 camera module`_
 
+- :zephyr:board:`mimxrt2660_evk`
+  with an `OV5640 camera module`_
+
 - :zephyr:board:`frdm_mcxn947`
   with any ``arducam,dvp-20pin-connector`` camera module such as :ref:`dvp_20pin_ov7670`.
 
@@ -49,6 +52,8 @@ USB debug connector (J41) in order to get console output via the freelink interf
 On :zephyr:board:`mimxrt1170_evk`, the OV5640 camera module should be plugged into the
 J2 camera connector. A USB cable should be connected from a host to the micro
 USB debug connector (J11) in order to get console output via the daplink interface.
+
+On :zephyr:board:`mimxrt2660_evk`, connect the OV5640 camera module to J4.
 
 On :zephyr:board:`stm32h7b3i_dk`, connect the :ref:`st_b_cams_omv_mb1683` shield to the
 board on CN7 connector. A USB cable should be connected from a host to the micro USB
@@ -80,6 +85,16 @@ For :zephyr:board:`mimxrt1170_evk`, build this sample application with the follo
 .. zephyr-app-commands::
    :zephyr-app: samples/subsys/video/capture
    :board: mimxrt1170_evk/mimxrt1176/cm7
+   :shield: nxp_btb44_ov5640,rk055hdmipi4ma0
+   :goals: build
+   :compact:
+
+For :zephyr:board:`mimxrt2660_evk`, use the MIPI CSI receiver, pixel reformatter and ISI
+memory capture path with the MIPI DSI display:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/subsys/video/capture
+   :board: mimxrt2660_evk/mimxrt2663/cm85
    :shield: nxp_btb44_ov5640,rk055hdmipi4ma0
    :goals: build
    :compact:

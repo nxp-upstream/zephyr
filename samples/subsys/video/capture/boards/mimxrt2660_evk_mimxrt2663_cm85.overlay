@@ -1,0 +1,33 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
+
+&media_ccm {
+	/* Supply the sensor's 24 MHz reference before its GPIO and SCCB initialization. */
+	csi_mclkout_rootclk: clock-root@90 {
+		compatible = "nxp,imx-ccm-rev3-root";
+		reg = <0x90 0x10>;
+		nxp,root-id = <IMX_CCM_ROOT_MEDIA_CSI_MCLKOUT>;
+		clock-mux = <IMX_CCM_MUX_CSI_MCLKOUT_SXOSC>;
+		clock-div = <1>;
+		clock-second-div = <1>;
+	};
+};
+
+/* Keep display buffers separate from the non-cacheable camera DMA pool. */
+&psram {
+	reg = <0x80000000 DT_SIZE_M(28)>;
+};
+
+/ {
+	camera_dma: memory@81c00000 {
+		compatible = "zephyr,memory-region";
+		reg = <0x81c00000 DT_SIZE_M(4)>;
+		zephyr,memory-region = "CAMERA_DMA";
+		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM_NOCACHE)>;
+	};
+};
