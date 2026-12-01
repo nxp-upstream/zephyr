@@ -185,6 +185,7 @@ set_variable_ifdef(CONFIG_MIPI_DBI_NXP_FLEXIO_LCDIF CONFIG_MCUX_COMPONENT_driver
 set_variable_ifdef(CONFIG_VIDEO_MCUX_ISI            CONFIG_MCUX_COMPONENT_driver.isi)
 set_variable_ifdef(CONFIG_VIDEO_MCUX_MIPI_CSI2RX    CONFIG_MCUX_COMPONENT_driver.mipi_csi2rx)
 set_variable_ifdef(CONFIG_VIDEO_NXP_MIPI_CSI2RX_RAMBUS CONFIG_MCUX_COMPONENT_driver.mipi_csi2rx_rambus)
+set_variable_ifdef(CONFIG_VIDEO_NXP_REFORMATTER     CONFIG_MCUX_COMPONENT_driver.reformatter)
 set_variable_ifdef(CONFIG_VIDEO_MCUX_JPEGDEC        CONFIG_MCUX_COMPONENT_driver.jpegdec)
 set_variable_ifdef(CONFIG_VIDEO_MCUX_PNGDEC         CONFIG_MCUX_COMPONENT_driver.pngdec)
 set_variable_ifdef(CONFIG_ETH_NXP_IMX_NETC          CONFIG_MCUX_COMPONENT_driver.netc)
