@@ -31,7 +31,7 @@
 			reg = <0>;
 			#address-cells = <1>;
 			#size-cells = <1>;
-			cpu-power-states = <&idle &suspend &standby>;
+			cpu-power-states = <&idle &suspend &standby &deep_powerdown>;
 
 			mpu: mpu@e000ed90 {
 				compatible = "arm,armv8m-mpu";
@@ -61,11 +61,66 @@
 						    <0x0>;
 			};
 
-			/* This is the setting for Sleep Mode */
+			/* Power Down (FreeRTOS "powerdown", ~0.9 mA) maps to
+			 * Power Mode 3 (PM3), a power-down-with-context mode.
+			 * The SoC pm_state_set() PM_STATE_STANDBY case saves and
+			 * restores the CM33 context (registers and MPU) and the
+			 * main SRAM is retained, so wakeup is a WARM RESUME: the
+			 * core resumes execution where it left off and the shell
+			 * prompt comes back WITHOUT a reset. The WLAN/BLE radio
+			 * domains are left powered. exit-latency-us = 4360 is the
+			 * upstream PM3 wake time (much faster than the PM4 ROM
+			 * boot path). The memPdCfg value below is used as-is by
+			 * the SoC code for PM3 (see the note on that cell).
+			 */
 			standby: standby {
 				compatible = "nxp,pdcfg-power", "zephyr,power-state";
 				power-state-name = "standby";
 				exit-latency-us = <4360>;
+				/*
+				 * memPdCfg (4th cell) selects which SRAM banks
+				 * are POWERED DOWN in PM3 (bit=1 -> power down,
+				 * bit=0 -> retained). Bits 0-5 map to the SRAM
+				 * banks: bit0=0-384K, bit1=384-448K, bit2=448-
+				 * 512K, bit3=512-640K, bit4=640-896K,
+				 * bit5=896-1216K. The Zephyr image runs XIP from
+				 * flash (no code in SRAM); only .data/.bss/stack
+				 * live in SRAM, spanning up to ~417K (banks 0 and
+				 * 1). PM3 saves only the CM33/NVIC context to
+				 * NVRAM (POWER_EnterPm3Asm), NOT the SRAM, so the
+				 * banks holding the image MUST stay retained for
+				 * the warm resume. Power down the unused banks
+				 * 2-5 (0x3C) to cut leakage; retain banks 0-1 and
+				 * the AON memory (bit8=0). This mirrors the
+				 * FreeRTOS fsl_pm_device model (start from all-off
+				 * then retain the used banks) and drops the PM3
+				 * current from ~6.5 mA toward the ~0.9 mA range.
+				 */
+				deep-sleep-config = <0x180000>,
+						    <0x0>,
+						    <0x4>,
+						    <0x3C>,
+						    <0x0>;
+				status = "disabled";
+			};
+
+			/* Deep Power Down (FreeRTOS "deeppowerdown", ~2.8 uA)
+			 * maps to Power Mode 4 (PM4). The SoC pm_state_set()
+			 * PM_STATE_SOFT_OFF case sets memPdCfg bit 8 (AON
+			 * upper-8KB powered down) and powers off the WLAN and BLE
+			 * domains so the HAL applies the deeper pm422 LDO profile.
+			 * For PM4 the HAL does NOT save the CM33 context and the
+			 * core bucks are powered off, so wakeup is a full ROM boot:
+			 * the part RESETS by design (the SoC code marks the path
+			 * CODE_UNREACHABLE). exit-latency-us = 40000 is a
+			 * conservative PM4 wake-time estimate. memPdCfg = 0x100
+			 * sets the AON bit; the SoC code overrides memPdCfg for
+			 * this state.
+			 */
+			deep_powerdown: deep_powerdown {
+				compatible = "nxp,pdcfg-power", "zephyr,power-state";
+				power-state-name = "soft-off";
+				exit-latency-us = <40000>;
 				deep-sleep-config = <0x180000>,
 						    <0x0>,
 						    <0x4>,

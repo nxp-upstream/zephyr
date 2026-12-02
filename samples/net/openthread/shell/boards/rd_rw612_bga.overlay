@@ -1,0 +1,21 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* standby maps to PM3, the FreeRTOS "powerdown" mode (context restored). */
+&standby {
+	status = "okay";
+};
+
+/* deep_powerdown maps to PM4 with the pm422 profile, the FreeRTOS
+ * "deeppowerdown" mode. It is kept locked at boot by lp_lock_init() (see
+ * src/lp_cmd.c) so the idle policy never auto-enters it; only an explicit
+ * "lp -m deeppowerdown" unlocks it for the low power window. The
+ * min-residency-us ordering keeps it deeper than standby (PM3).
+ */
+&deep_powerdown {
+	min-residency-us = <60000>;
+	status = "okay";
+};

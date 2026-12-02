@@ -553,6 +553,29 @@ otError otPlatRadioReceiveAt(otInstance *aInstance, uint8_t aChannel, uint32_t a
 	return OT_ERROR_NOT_IMPLEMENTED;
 }
 
+/*
+ * Wrapper for the mTransmitDone callback.
+ *
+ * The RCP PHY rebuilds Imm-ACKs in software without the 2-byte FCS before
+ * forwarding them via Spinel, but Enh-ACKs are delivered with FCS included.
+ * OT's Frame::ParseFrom() expects mLength to include the FCS (PSDU + 2),
+ * so we pad two dummy zero bytes on Imm-ACKs only before passing the frame
+ * to the OT stack. This keeps the fix entirely in NXP Zephyr platform code
+ * and does not require changes to upstream OpenThread.
+ */
+static void nxp_spinel_transmit_done_cb(otInstance *aInstance, otRadioFrame *aFrame,
+					otRadioFrame *aAckFrame, otError aError)
+{
+	if (aAckFrame != NULL && aAckFrame->mLength > 0 &&
+	    aAckFrame->mLength <= OT_RADIO_FRAME_MIN_SIZE) {
+		aAckFrame->mPsdu[aAckFrame->mLength] = 0;
+		aAckFrame->mPsdu[aAckFrame->mLength + 1] = 0;
+		aAckFrame->mLength += 2;
+	}
+
+	otPlatRadioTxDone(aInstance, aFrame, aAckFrame, aError);
+}
+
 extern "C" void platformRadioInit(void)
 {
 	spinel_iid_t iidList[ot::Spinel::kSpinelHeaderMaxNumIid];
@@ -573,7 +596,8 @@ extern "C" void platformRadioInit(void)
 
 	callbacks.mEnergyScanDone = otPlatRadioEnergyScanDone;
 	callbacks.mReceiveDone = otPlatRadioReceiveDone;
-	callbacks.mTransmitDone = otPlatRadioTxDone;
+	// callbacks.mTransmitDone = otPlatRadioTxDone;
+	callbacks.mTransmitDone = nxp_spinel_transmit_done_cb;
 	callbacks.mTxStarted = otPlatRadioTxStarted;
 
 	psRadioSpinel->SetCallbacks(callbacks);
