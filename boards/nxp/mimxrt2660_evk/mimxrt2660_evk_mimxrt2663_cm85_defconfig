@@ -5,12 +5,10 @@
 #
 
 # This SoC boots an AHAB container image and has no vector table, so the boot
-# header is flash configuration block, external memory configuration data and
-# container. EXTERNAL_MEM_CONFIG_DATA is what makes the PSRAM usable as the
-# board's RAM: the ROM initializes the XSPI1 Xccela PSRAM from it before this
-# image runs, so no Zephyr PSRAM driver is needed.
+# header contains the flash configuration block and container. Use on-chip
+# SRAM for writable data so the default image does not require XSPI1 PSRAM.
 CONFIG_NXP_IMXRT_BOOT_HEADER=y
-CONFIG_EXTERNAL_MEM_CONFIG_DATA=y
+CONFIG_EXTERNAL_MEM_CONFIG_DATA=n
 
 # XIP, FLASH_MCUX_XSPI_XIP, FLASH_BASE_ADDRESS and FLASH_SIZE are all derived
 # from the devicetree by soc/nxp/common/Kconfig.xspi_xip -- do not set them here.

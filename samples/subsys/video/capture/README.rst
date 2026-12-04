@@ -99,6 +99,13 @@ memory capture path with the MIPI DSI display:
    :goals: build
    :compact:
 
+The board configuration captures 640x480 RGB565 frames on CSI VC0. Four capture
+buffers use a non-cacheable 4 MB PSRAM region; the remaining 28 MB contains the
+display framebuffers. Application data and stacks remain in on-chip SRAM0.
+The DCIF driver copies the smaller camera
+frame into its double-buffered panel framebuffer before the sample requeues it.
+This path does not use direct ISI-to-display Pixel Link streaming.
+
 For :zephyr:board:`arduino_nicla_vision`, build this sample application with the following
 commands:
 

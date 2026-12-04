@@ -39,27 +39,32 @@ For more information about the i.MX RT266x SoC and this board, see the
 Memory Layout
 =============
 
-This board executes in place from external flash and uses external RAM:
+The default image executes in place from external flash and uses on-chip RAM.
+It does not require XSPI1 PSRAM, allowing use on boards where that memory is
+unavailable:
 
 - ``zephyr,flash`` is the 64 MB XSPI0 NOR flash; code runs in place from it.
-- ``zephyr,sram`` is the 32 MB XSPI1 PSRAM; ``.data``, ``.bss`` and the kernel
-  stacks and heap live there.
+- ``zephyr,sram`` is the 256 KB SRAM0 at ``0x22000000``; ``.data``, ``.bss``
+  and the kernel stacks and heap live there. SRAM1 and SRAM2 remain separate
+  memory regions available for application-specific placement.
 - ITCM holds the clock bring-up window code, and a scratch stack in the DTCM
   carries the window itself: reprogramming the PLLs requires parking both XSPI
   controllers, so for as long as the window is open neither the code nor the
-  stack it runs on may be in external memory. Nothing else has to move, so an
-  application keeps the full PSRAM for its own stacks and heap and the TCMs stay
-  free for it to use.
+  stack it runs on may be in external memory.
 
-The boot ROM initializes both memories from the boot header before this image
-runs -- the flash configuration block for the NOR and the external memory
-configuration data for the PSRAM.
+The boot ROM initializes the NOR from the flash configuration block. PSRAM
+is disabled in devicetree and its external memory configuration data is not
+included in the default boot image.
+
+The camera-to-display sample explicitly enables PSRAM for capture and full-panel
+framebuffers while keeping application data and stacks in on-chip SRAM0. Boards
+without usable PSRAM cannot run that configuration: moving code to flash does
+not provide writable storage for those buffers.
 
 .. note::
    This SoC's boot ROM uses a container-based (AHAB) image format and does not
-   read an image vector table. The build emits all three blocks the ROM reads --
-   the flash configuration block at offset 0x400, the external-memory
-   configuration data at 0xA00 and the AHAB container at 0x1000 -- and places
+   read an image vector table. The default build emits the flash configuration
+   block at offset 0x400 and the AHAB container at 0x1000, and places
    the image itself at 0xC000, so ``zephyr.bin`` written to the boot flash runs
    from a cold reset with no post-build step. Signing is not required on an
    evaluation board: the out-of-fab life cycle ignores authentication errors, so

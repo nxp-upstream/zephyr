@@ -21,6 +21,11 @@
 /* Keep display buffers separate from the non-cacheable camera DMA pool. */
 &psram {
 	reg = <0x80000000 DT_SIZE_M(28)>;
+	status = "okay";
+};
+
+&dcif {
+	ext-ram = <&psram>;
 };
 
 / {
