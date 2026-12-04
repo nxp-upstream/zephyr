@@ -53,6 +53,12 @@ struct nxp_dcif_data {
 	uint16_t pitch_bytes;
 	struct k_sem sem;
 	uint32_t fb_bytes;
+	uint16_t partial_x;
+	uint16_t partial_y;
+	uint16_t partial_width;
+	uint16_t partial_height;
+	bool partial_valid;
+	bool framebuffer_exposed;
 	/* Index of next active framebuffer */
 	uint8_t next_idx;
 	/* The next framebuffer contains an unfinished partial update. */
@@ -87,16 +93,31 @@ static int nxp_dcif_write(const struct device *dev, const uint16_t x, const uint
 		LOG_DBG("Setting FB from %p->%p", (void *)data->active_fb, (void *)buf);
 		data->active_fb = buf;
 		data->draw_pending = false;
+		data->partial_valid = false;
 
 		if (IS_ENABLED(CONFIG_NXP_DCIF_MAINTAIN_CACHE)) {
 			sys_cache_data_flush_range((void *)data->active_fb, data->fb_bytes);
 		}
 	} else {
-		/* We must use partial framebuffer copy */
 		if (CONFIG_NXP_DCIF_FB_NUM == 0) {
 			LOG_ERR("Partial display refresh requires driver framebuffers");
 			return -ENOTSUP;
-		} else if (!data->draw_pending && (data->active_fb != data->fb[data->next_idx])) {
+		}
+
+		bool single_update = !data->draw_pending && !desc->frame_incomplete;
+		bool same_partial = single_update && data->partial_valid && data->partial_x == x &&
+				    data->partial_y == y &&
+				    data->partial_width == desc->width &&
+				    data->partial_height == desc->height;
+		bool internal_fb = false;
+		bool switching_fb = data->active_fb != data->fb[data->next_idx];
+
+		for (int32_t i = 0; i < CONFIG_NXP_DCIF_FB_NUM; i++) {
+			internal_fb |= data->active_fb == data->fb[i];
+		}
+
+		/* We must use partial framebuffer copy */
+		if (!data->draw_pending && switching_fb && !same_partial) {
 			/*
 			 * Copy the entirety of the current framebuffer to new
 			 * buffer, since we are changing the active buffer address
@@ -109,6 +130,16 @@ static int nxp_dcif_write(const struct device *dev, const uint16_t x, const uint
 				sys_cache_data_flush_range(dst, data->fb_bytes);
 			}
 		}
+		/*
+		 * After synchronizing two internal buffers, pixels outside this
+		 * rectangle agree. Replacing the same rectangle needs no full copy.
+		 */
+		data->partial_valid = single_update && !data->framebuffer_exposed && internal_fb &&
+				      (switching_fb || same_partial);
+		data->partial_x = x;
+		data->partial_y = y;
+		data->partial_width = desc->width;
+		data->partial_height = desc->height;
 		/* Write the display update to the active framebuffer */
 		src = buf;
 		row = data->fb[data->next_idx];
@@ -235,6 +266,8 @@ static void *nxp_dcif_get_framebuffer(const struct device *dev)
 {
 	struct nxp_dcif_data *data = dev->data;
 
+	data->framebuffer_exposed = true;
+	data->partial_valid = false;
 	return (void *)data->active_fb;
 }
 
@@ -314,6 +347,7 @@ static int nxp_dcif_set_pixel_format(const struct device *dev,
 	}
 	data->active_fb = config->fb_ptr;
 	data->draw_pending = false;
+	data->partial_valid = false;
 
 	/* Clear the framebuffer since the frame size may be larger. */
 	memset(config->fb_ptr, 0, data->fb_bytes * CONFIG_NXP_DCIF_FB_NUM);
