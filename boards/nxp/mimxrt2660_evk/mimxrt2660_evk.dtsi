@@ -132,6 +132,7 @@
 	pcal6524: gpio@22 {
 		compatible = "nxp,pcal6524";
 		reg = <0x22>;
+		startup-timeout-ms = <20>;
 		gpio-controller;
 		#gpio-cells = <2>;
 		ngpios = <24>;
