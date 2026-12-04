@@ -211,7 +211,6 @@ __weak void pm_state_set(enum pm_state state, uint8_t substate_id)
 		key = arch_pm_state_set_prepare();
 		CMC_EnterLowPowerMode(MCXW7_CMC_ADDR, &config);
 		arch_pm_state_set_finish(key);
-
 		break;
 	default:
 		LOG_DBG("Unsupported power state %u", state);
@@ -225,6 +224,13 @@ __weak void pm_state_exit_post_ops(enum pm_state state, uint8_t substate_id)
 	ARG_UNUSED(state);
 	ARG_UNUSED(substate_id);
 
+	/* Ungate system clocks after CMC low-power exit. */
+	CMC_SetClockMode(MCXW7_CMC_ADDR, kCMC_GateNoneClock);
+
+	/* Restore CORE VDD voltage scaling disabled for Deep Sleep. */
+	SPC_EnableLowPowerModeCoreVDDInternalVoltageScaling(MCXW7_SPC_ADDR, false);
+
+
 	for (uint32_t i = 0U; i < SPC_PD_STATUS_COUNT; i++) {
 		spc_power_domain_id_t domain = (spc_power_domain_id_t)i;
 
@@ -237,6 +243,8 @@ __weak void pm_state_exit_post_ops(enum pm_state state, uint8_t substate_id)
 #endif
 			SPC_ClearPowerDomainLowPowerRequestFlag(MCXW7_SPC_ADDR, domain);
 		}
+
+
 	}
 	SPC_ClearLowPowerRequest(MCXW7_SPC_ADDR);
 }
