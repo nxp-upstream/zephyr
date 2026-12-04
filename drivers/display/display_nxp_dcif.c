@@ -53,6 +53,7 @@ struct nxp_dcif_data {
 	uint16_t pitch_bytes;
 	struct k_sem sem;
 	uint32_t fb_bytes;
+	uint32_t last_profile_ms;
 	uint16_t partial_x;
 	uint16_t partial_y;
 	uint16_t partial_width;
@@ -81,6 +82,10 @@ static int nxp_dcif_write(const struct device *dev, const uint16_t x, const uint
 	const uint8_t *src;
 	uint8_t *dst;
 	uint8_t *row;
+	uint32_t start_ms = k_uptime_get_32();
+	uint32_t copied_ms;
+	uint32_t flushed_ms;
+	uint32_t end_ms;
 
 	__ASSERT((data->pixel_bytes * desc->pitch * desc->height) <= desc->buf_size,
 		 "Input buffer too small");
@@ -190,6 +195,12 @@ static int nxp_dcif_write(const struct device *dev, const uint16_t x, const uint
 		data->active_fb = data->fb[data->next_idx];
 	}
 
+	copied_ms = k_uptime_get_32();
+	if (IS_ENABLED(CONFIG_NXP_DCIF_MAINTAIN_CACHE)) {
+		sys_cache_data_flush_range((void *)data->active_fb, data->fb_bytes);
+	}
+	flushed_ms = k_uptime_get_32();
+
 	k_sem_reset(&data->sem);
 
 	/* Set new framebuffer and trigger a shadow load, taking effect at next VSYNC. */
@@ -210,6 +221,14 @@ static int nxp_dcif_write(const struct device *dev, const uint16_t x, const uint
 #endif
 	/* Wait for frame to complete */
 	k_sem_take(&data->sem, K_FOREVER);
+
+	end_ms = k_uptime_get_32();
+	if ((end_ms - data->last_profile_ms) >= MSEC_PER_SEC) {
+		LOG_DBG("Display timing: copy=%u ms cache=%u ms wait=%u ms total=%u ms",
+			copied_ms - start_ms, flushed_ms - copied_ms,
+			end_ms - flushed_ms, end_ms - start_ms);
+		data->last_profile_ms = end_ms;
+	}
 
 	return 0;
 }

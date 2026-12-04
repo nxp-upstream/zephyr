@@ -356,8 +356,6 @@ int main(void)
 	struct video_caps caps = {
 		.type = VIDEO_BUF_TYPE_OUTPUT,
 	};
-	unsigned int frame = 0;
-	uint32_t last_ts = 0;
 	int ret;
 
 	transform_dev = DEVICE_DT_GET_OR_NULL(DT_CHOSEN(zephyr_videotrans));
@@ -424,11 +422,6 @@ int main(void)
 			LOG_ERR("Unable to dequeue video buf");
 			goto err;
 		}
-
-		LOG_INF("Got frame %u! size: %u; timestamp %u ms (delta %u ms)", frame++,
-			camera_vbuf->bytesused, camera_vbuf->timestamp,
-			camera_vbuf->timestamp - last_ts);
-		last_ts = camera_vbuf->timestamp;
 
 		ret = app_transform_frame(transform_dev, camera_vbuf, &transformed_vbuf);
 		if (ret < 0) {
