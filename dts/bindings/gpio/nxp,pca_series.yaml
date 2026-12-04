@@ -24,6 +24,15 @@ include: [gpio-controller.yaml, i2c-device.yaml]
 #       a "nxp,pca-series-gpio-port" child node can expose pins 32-33.
 
 properties:
+  startup-timeout-ms:
+    type: int
+    default: 0
+    description: |
+      Maximum retry window in milliseconds for an output-register read before
+      device initialization. This allows an expander on a delayed power rail
+      to become responsive. Zero disables readiness polling. The I2C controller
+      determines the duration of each individual transfer.
+
   reset-gpios:
     type: phandle-array
     description:

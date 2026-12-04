@@ -184,6 +184,7 @@ struct gpio_pca_series_config {
 	const struct gpio_pca_series_part_config *part_cfg; /* config of part number */
 	struct gpio_dt_spec gpio_rst;                       /* device reset gpio */
 	bool automatic_reset;
+	uint32_t startup_timeout_ms;
 	uint32_t polinv_mask;              /* polarity inversion mask */
 	const struct device *parent;
 	/* Additional GPIO controller segments, each covering part of this chip. */
@@ -380,7 +381,8 @@ static inline int gpio_pca_series_reg_read(const struct device *dev,
 
 	ret = i2c_write_read_dt(&cfg->i2c, (uint8_t *)&addr, 1, (uint8_t *)buf, size);
 	if (ret) {
-		LOG_ERR("i2c read error [%d]", ret);
+		LOG_ERR("%s: I2C read reg 0x%02x (%u bytes) failed: %d",
+			dev->name, addr, size, ret);
 	}
 	return ret;
 }
@@ -435,7 +437,8 @@ static inline int gpio_pca_series_reg_write(const struct device *dev,
 	msg[1].flags = I2C_MSG_WRITE | I2C_MSG_STOP;
 	ret = i2c_transfer_dt(&cfg->i2c, msg, 2);
 	if (ret) {
-		LOG_ERR("i2c write error [%d]", ret);
+		LOG_ERR("%s: I2C write reg 0x%02x (%u bytes) failed: %d",
+			dev->name, addr, size, ret);
 		return ret;
 	}
 
@@ -813,6 +816,8 @@ static inline int gpio_pca_series_reset_write_reg(const struct device *dev)
 	return ret;
 }
 
+static int gpio_pca_series_wait_ready(const struct device *dev);
+
 int gpio_pca_series_reset(const struct device *dev)
 {
 	const struct gpio_pca_series_config *cfg = dev->config;
@@ -835,6 +840,11 @@ int gpio_pca_series_reset(const struct device *dev)
 		} else {
 			hardware_reset = true;
 		}
+	}
+
+	ret = gpio_pca_series_wait_ready(dev);
+	if (ret != 0) {
+		goto out;
 	}
 
 	for (size_t i = 0U; i <= cfg->segment_count; i++) {
@@ -1972,6 +1982,32 @@ static int gpio_pca_series_validate_segment(const struct device *dev)
 	return 0;
 }
 
+static int gpio_pca_series_wait_ready(const struct device *dev)
+{
+	const struct gpio_pca_series_config *cfg = dev->config;
+	uint8_t reg = gpio_pca_series_reg_get_addr(dev, PCA_REG_TYPE_1B_OUTPUT_PORT);
+	uint8_t value;
+	int64_t start = k_uptime_get();
+	int ret;
+
+	if (cfg->startup_timeout_ms == 0U) {
+		return 0;
+	}
+
+	do {
+		ret = i2c_write_read_dt(&cfg->i2c, &reg, sizeof(reg), &value, sizeof(value));
+		if (ret == 0) {
+			return 0;
+		}
+		if ((k_uptime_get() - start) >= cfg->startup_timeout_ms) {
+			LOG_ERR("%s: not ready within %u ms: %d",
+				dev->name, cfg->startup_timeout_ms, ret);
+			return ret;
+		}
+		k_msleep(1);
+	} while (true);
+}
+
 /**
  * @brief Initialization function of pca_series
  *
@@ -2015,6 +2051,13 @@ static int gpio_pca_series_init(const struct device *dev)
 		LOG_ERR("i2c bus device not found");
 		ret = -ENODEV;
 		goto out_bus;
+	}
+
+	if (!cfg->automatic_reset) {
+		ret = gpio_pca_series_wait_ready(dev);
+		if (ret != 0) {
+			goto out_bus;
+		}
 	}
 
 	/** device reset */
@@ -2815,12 +2858,15 @@ const struct gpio_pca_series_part_config gpio_pca_series_part_cfg_pcal6534 = {
 		DT_INST_FOREACH_CHILD_STATUS_OKAY(inst, GPIO_PCA_SERIES_SEGMENT_REF) \
 		NULL \
 	}; \
+	BUILD_ASSERT(DT_INST_PROP(inst, startup_timeout_ms) >= 0, \
+		     "startup-timeout-ms must be nonnegative"); \
 	static const struct gpio_pca_series_config gpio_##part_no##_##inst##_cfg = { \
 		.common = GPIO_COMMON_CONFIG_FROM_DT_INST(inst), \
 		.i2c = I2C_DT_SPEC_INST_GET(inst), \
 		.part_cfg = GPIO_PCA_GET_PART_CFG_BY_PART_NO(part_no), \
 		.gpio_rst = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {}), \
 		.automatic_reset = (!(DT_INST_PROP(inst, no_auto_reset))), \
+		.startup_timeout_ms = DT_INST_PROP(inst, startup_timeout_ms), \
 		.polinv_mask = DT_INST_PROP(inst, polarity_inversion), \
 		.segments = gpio_##part_no##_##inst##_segments, \
 		.segment_count = ARRAY_SIZE(gpio_##part_no##_##inst##_segments) - 1U, \
