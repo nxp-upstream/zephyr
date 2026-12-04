@@ -29,7 +29,7 @@
 #endif /* CONFIG_I2C_MCUX_LPI2C_BUS_RECOVERY */
 
 #include <zephyr/logging/log.h>
-LOG_MODULE_REGISTER(mcux_lpi2c);
+LOG_MODULE_REGISTER(mcux_lpi2c, CONFIG_I2C_LOG_LEVEL);
 
 
 #include "i2c-priv.h"
@@ -202,6 +202,10 @@ static int mcux_lpi2c_transfer(const struct device *dev, struct i2c_msg *msgs,
 		 * e.g., if the bus was busy
 		 */
 		if (status != kStatus_Success) {
+			if (msgs->len > 0U) {
+				LOG_ERR("%s: addr 0x%02x msg %d start failed: status=%d MSR=0x%08x",
+					dev->name, addr, i, status, base->MSR);
+			}
 			LPI2C_MasterTransferAbort(base, &data->handle);
 			ret = -EIO;
 			break;
@@ -214,6 +218,10 @@ static int mcux_lpi2c_transfer(const struct device *dev, struct i2c_msg *msgs,
 		 * successfully. e.g., nak, timeout, lost arbitration
 		 */
 		if (data->callback_status != kStatus_Success) {
+			if (msgs->len > 0U) {
+				LOG_ERR("%s: addr 0x%02x msg %d failed: status=%d MSR=0x%08x",
+					dev->name, addr, i, data->callback_status, base->MSR);
+			}
 			LPI2C_MasterTransferAbort(base, &data->handle);
 			ret = -EIO;
 			break;
