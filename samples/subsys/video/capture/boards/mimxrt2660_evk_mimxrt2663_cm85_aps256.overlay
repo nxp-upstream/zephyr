@@ -1,0 +1,17 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&sysplldiv5_rootclk {
+	/* The RAM clock handover owns this live PSRAM source. */
+	nxp,preconfigured;
+};
+
+&xspi1 {
+	clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_MAIN_XSPI1,
+				   IMX_CCM_ROOT_MAIN_XSPI1_FCLK_DIVIDED)>,
+		 <&ccm IMX_CCM_ROOT_CFG(IMX_CCM_ROOT_MAIN_XSPI1_FCLK_DIVIDED,
+					IMX_CCM_MUX_XSPI1_SYSPLLDIV5, 1, 2)>;
+};
