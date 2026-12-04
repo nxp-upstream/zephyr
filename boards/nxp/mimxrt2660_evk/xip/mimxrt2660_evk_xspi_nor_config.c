@@ -18,6 +18,7 @@
  */
 
 #include <zephyr/kernel.h>
+#include <zephyr/dt-bindings/clock/imx_ccm_rev3.h>
 #include "mimxrt2660_evk_xspi_nor_config.h"
 
 #if defined(CONFIG_NXP_IMXRT_BOOT_HEADER) && defined(CONFIG_BOOT_XSPI_NOR)
@@ -29,16 +30,26 @@
  * Xccela PSRAM before handing control to the image, which is why the PSRAM
  * memory region can simply be declared in devicetree.
  *
- * Word 0 is the configuration block header (the low byte 0x08 encodes the
- * 8-byte XMCD length), word 1 the device option word for the on-board
- * Winbond W958D6NMYA Xccela PSRAM; taken verbatim from the SDK rather than
- * reconstructed, because these encode the ROM's own interface.
+ * The SDK profiles for APS256XXN and W958D6NMYA both use an 8-byte block:
+ * one header and one option word, with no trailing option word.
  */
 __attribute__((section(".boot_hdr.xmcd_data"), used))
 
 const uint32_t xmcd_data[] = {
-	0xC0010008U, 0xC0001A00U, /* W958D6NMYA */
+	0xC0010008U,
+	IS_ENABLED(CONFIG_BOARD_MIMXRT2660_EVK_PSRAM_APS256XXN) ?
+		0xC0100900U : 0xC0001A00U,
 };
+
+BUILD_ASSERT(sizeof(xmcd_data) == 8U);
+
+#if defined(CONFIG_BOARD_MIMXRT2660_EVK_PSRAM_APS256XXN)
+#define PSRAM_ROOT_CFG DT_CLOCKS_CELL_BY_NAME(DT_NODELABEL(xspi1), source, name)
+BUILD_ASSERT(IMX_CCM_ROOT_CFG_MUX(PSRAM_ROOT_CFG) == 3U &&
+	     IMX_CCM_ROOT_CFG_DIV(PSRAM_ROOT_CFG) == 1U &&
+	     IMX_CCM_ROOT_CFG_SND_DIV(PSRAM_ROOT_CFG) == 2U,
+	     "APS256XXN requires XSPI1 SYSPLLDIV5 / 1 / 2 (200 MHz)");
+#endif
 #endif /* CONFIG_EXTERNAL_MEM_CONFIG_DATA */
 
 /*

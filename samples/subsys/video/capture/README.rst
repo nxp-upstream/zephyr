@@ -111,6 +111,21 @@ The DCIF driver copies the smaller camera
 frame into its double-buffered panel framebuffer before the sample requeues it.
 This path does not use direct ISI-to-display Pixel Link streaming.
 
+For an older board populated with APS256XXN instead of W958D6NMYA, select both
+the matching ROM boot option and the 200 MHz XSPI1 clock:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/subsys/video/capture
+   :board: mimxrt2660_evk/mimxrt2663/cm85
+   :shield: nxp_btb44_ov5640,rk055hdmipi4ma0
+   :gen-args: -DEXTRA_CONF_FILE=boards/mimxrt2660_evk_mimxrt2663_cm85_aps256.conf -DEXTRA_DTC_OVERLAY_FILE=boards/mimxrt2660_evk_mimxrt2663_cm85_aps256.overlay
+   :goals: build
+   :compact:
+
+Program the boot image and perform a cold reset so the ROM processes the PSRAM
+configuration. Jumping directly to the ELF entry point from a debugger does not
+initialize PSRAM through the ROM.
+
 For :zephyr:board:`arduino_nicla_vision`, build this sample application with the following
 commands:
 

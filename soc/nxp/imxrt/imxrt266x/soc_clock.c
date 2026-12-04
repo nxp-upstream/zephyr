@@ -23,6 +23,7 @@
  */
 
 #include <zephyr/devicetree.h>
+#include <zephyr/dt-bindings/clock/imx_ccm_rev3.h>
 #include <zephyr/irq.h>
 #include <zephyr/linker/section_tags.h>
 #include <zephyr/sys/util.h>
@@ -58,6 +59,17 @@ BUILD_ASSERT(DT_REG_ADDR(DT_NODELABEL(syscon_ccm)) == SYSCON__CCM_BASE,
  * linker places in flash and fetches before the window opens.
  */
 #define __soc_clock_itcmfunc __itcm_section __noinline
+
+#define XSPI1_ROOT_CFG DT_CLOCKS_CELL_BY_NAME(DT_NODELABEL(xspi1), source, name)
+#define XSPI1_ROOT_MUX IMX_CCM_ROOT_CFG_MUX(XSPI1_ROOT_CFG)
+BUILD_ASSERT(XSPI1_ROOT_MUX == kCLOCK_XSPI1_ClockRoot_SYSPLLDIV4 ||
+	     XSPI1_ROOT_MUX == kCLOCK_XSPI1_ClockRoot_SYSPLLDIV5,
+	     "XSPI1 handover supports SYSPLLDIV4 or SYSPLLDIV5");
+BUILD_ASSERT(IMX_CCM_ROOT_CFG_DIV(XSPI1_ROOT_CFG) > 0U &&
+	     IMX_CCM_ROOT_CFG_SND_DIV(XSPI1_ROOT_CFG) > 0U);
+BUILD_ASSERT(XSPI1_ROOT_MUX != kCLOCK_XSPI1_ClockRoot_SYSPLLDIV5 ||
+	     DT_PROP_OR(DT_NODELABEL(sysplldiv5_rootclk), nxp_preconfigured, false),
+	     "The live XSPI1 source must not be reconfigured after the RAM window");
 
 /*******************************************************************************
  * Definitions
@@ -420,9 +432,9 @@ static void __soc_clock_itcmfunc soc_clock_park_xspi0(soc_xspi_park_step_t step)
  *
  *   kSocXspiParkOnFro192m: gate on, quiesce, MDIS, park on FRO192M.
  *
- *   kSocXspiRunOnSysPllDiv4: switch to SYSPLLDIV4 (500 MHz), copying ROM's
- *     DIV(/1)/SND_DIV(/2) so the PSRAM SCK (250 MHz) and ROM DLL calibration
- *     point are preserved. The clock SOURCE still changes (Main->Sys PLL), so
+ *   kSocXspiRunOnSysPllDiv4: select the devicetree XSPI1 source and dividers.
+ *     W958D6 uses SYSPLLDIV4 / 1 / 2 (250 MHz); APS256XXN uses
+ *     SYSPLLDIV5 / 1 / 2 (200 MHz). The clock SOURCE changes, so
  *     re-lock the controller DLL -- but ONLY if XSPI1 holds a live DDR PSRAM
  *     (runtime gate on MCR.X16_EN). DLLCR[0] is zeroed then re-armed to
  *     0xC260001C (DLLEN|FREQEN|REFCNTR2|RES6|CDL8|AUTO_UPD|SLV_EN);
@@ -479,12 +491,13 @@ static void __soc_clock_itcmfunc soc_clock_park_xspi1(soc_xspi_park_step_t step)
 		livePsram = ((MAIN__XSPI_1->MCR & XSPI_MCR_X16_EN_MASK) !=
 			     0U); /* ROM brought up DDR PSRAM? */
 
-		/* SYSPLLDIV4 mux, div=1 (500 MHz 2x), sndDiv=2 (250 MHz SCK). */
+		/* The board's fitted PSRAM determines the source and serial clock rate. */
 		v = MAIN__CCM->CLOCK_ROOT[2].SLICE_CONTROL;
 		v &= ~(CCM_SLICE_CONTROL_MUX_MASK | CCM_SLICE_CONTROL_DIV_MASK |
 		       CCM_SLICE_CONTROL_SND_DIV_MASK);
-		v |= CCM_SLICE_CONTROL_MUX(2U) | CCM_SLICE_CONTROL_DIV(1U - 1U) |
-		     CCM_SLICE_CONTROL_SND_DIV(2U - 1U);
+		v |= CCM_SLICE_CONTROL_MUX(XSPI1_ROOT_MUX) |
+		     CCM_SLICE_CONTROL_DIV(IMX_CCM_ROOT_CFG_DIV(XSPI1_ROOT_CFG) - 1U) |
+		     CCM_SLICE_CONTROL_SND_DIV(IMX_CCM_ROOT_CFG_SND_DIV(XSPI1_ROOT_CFG) - 1U);
 		MAIN__CCM->CLOCK_ROOT[2].SLICE_CONTROL = v;
 		__DSB();
 		__ISB();
@@ -755,6 +768,17 @@ static void __soc_clock_itcmfunc soc_clock_handover_to_sxosc(void)
 	__DSB();
 	__ISB();
 
+	if (XSPI1_ROOT_MUX == kCLOCK_XSPI1_ClockRoot_SYSPLLDIV5) {
+		v = SYSCON__CCM->CLOCK_ROOT[kCLOCK_Root_CGU_SYSPLLDIV5_ROOTCLK].SLICE_CONTROL;
+		v &= ~(CCM_SLICE_CONTROL_MUX_MASK | CCM_SLICE_CONTROL_DIV_MASK |
+		       CCM_SLICE_CONTROL_SHUTDOWN_MASK);
+		v |= CCM_SLICE_CONTROL_MUX((uint32_t)kCLOCK_SYSPLLDIV5_ClockRoot_SYSPLL_DIV5) |
+		     CCM_SLICE_CONTROL_DIV(1U - 1U);
+		SYSCON__CCM->CLOCK_ROOT[kCLOCK_Root_CGU_SYSPLLDIV5_ROOTCLK].SLICE_CONTROL = v;
+		__DSB();
+		__ISB();
+	}
+
 	/* [Step 8] Hop both XSPI fclocks onto SYS PLL and re-enable. On return,
 	 * XSPI0 XIP and XSPI1 PSRAM are both alive.
 	 */
@@ -1013,7 +1037,10 @@ static void ConfigCGUDig_SYSCON_common(void)
 
 	/* SYSPLL/MAINPLL distribution roots on the core/bus/XSPI path: from devicetree. */
 	SOC_SET_ROOT_CLOCK(DT_NODELABEL(sysplldiv4_rootclk));
-	SOC_SET_ROOT_CLOCK(DT_NODELABEL(sysplldiv5_rootclk));
+	/* XSPI1's source was configured while the controller was parked in RAM. */
+	if (XSPI1_ROOT_MUX != kCLOCK_XSPI1_ClockRoot_SYSPLLDIV5) {
+		SOC_SET_ROOT_CLOCK(DT_NODELABEL(sysplldiv5_rootclk));
+	}
 	SOC_SET_ROOT_CLOCK(DT_NODELABEL(sysplldivx_rootclk));
 	SOC_SET_ROOT_CLOCK(DT_NODELABEL(mainplldivx_rootclk));
 
