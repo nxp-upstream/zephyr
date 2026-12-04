@@ -21,12 +21,13 @@
 
 	aliases {
 		rtc = &rtc0;
+		rtt-custom-section = &sram1;
 	};
 
 	chosen {
 		/*
-		 * XIP from the XSPI0 NOR, data in the XSPI1 PSRAM, both initialized
-		 * by the boot ROM from the boot header (see xip/).
+		 * XIP from the XSPI0 NOR with writable data in on-chip SRAM0.
+		 * The boot ROM initializes the NOR from the boot header (see xip/).
 		 * soc/nxp/common/Kconfig.xspi_xip derives XIP and the flash base and
 		 * size from these nodes.
 		 *
@@ -38,7 +39,7 @@
 		 */
 		zephyr,flash-controller = &w25h512_ctrl;
 		zephyr,flash = &w25h512;
-		zephyr,sram = &psram;
+		zephyr,sram = &sram0;
 		zephyr,itcm = &itcm;
 		zephyr,dtcm = &dtcm;
 		zephyr,console = &lpuart0;
@@ -162,10 +163,6 @@
 };
 
 &w25h512 {
-	status = "okay";
-};
-
-&psram {
 	status = "okay";
 };
 

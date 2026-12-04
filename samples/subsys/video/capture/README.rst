@@ -106,7 +106,8 @@ memory capture path with the MIPI DSI display:
 
 The board configuration captures 640x480 RGB565 frames on CSI VC0. Four capture
 buffers use a non-cacheable 4 MB PSRAM region; the remaining 28 MB contains the
-application and display framebuffers. The DCIF driver copies the smaller camera
+display framebuffers. Application data and stacks remain in on-chip SRAM0.
+The DCIF driver copies the smaller camera
 frame into its double-buffered panel framebuffer before the sample requeues it.
 This path does not use direct ISI-to-display Pixel Link streaming.
 

@@ -10,8 +10,8 @@ type: mcu
 arch: arm
 toolchain:
   - zephyr
-# Execute in place from the 64 MB XSPI0 NOR flash, data in the 32 MB XSPI1 PSRAM.
-ram: 32768
+# Execute in place from the 64 MB XSPI0 NOR flash, data in on-chip SRAM0.
+ram: 256
 flash: 65536
 supported:
   - display
