@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/*
+ * MR-NAVQ95B Cortex-M7, Linux on the Cortex-A55 attaches through imx_rproc.
+ * Reserved regions of the Linux devicetree, all inside the shared window
+ * 0x88000000 + 0x500000:
+ *   vdev0 rpmsg:   vdev0vring0/1 at 0x88000000/0x88008000, buffers in
+ *                  vdevbuffer at 0x88020000
+ *   vdev1 entropy: vdev1vring0 at 0x88010000
+ *   vdev2 network: vdev2vring0/1 at 0x88120000/0x88128000
+ *   one restricted DMA pool at 0x88300000 (2 MiB) for the buffers of
+ *   vdev1 and vdev2
+ *   resource table at 0x88220000 (Linux reads up to 1 KiB)
+ * Each vring region is 32 KiB.
+ */
+
+/ {
+	chosen {
+		zephyr,ipc_shm = &shmem;
+		zephyr,ipc_rsc_table = &rsc_table;
+		zephyr,ipc = &mailbox0;
+	};
+
+	mailbox0: mailbox {
+		compatible = "zephyr,mbox-ipm";
+		mboxes = <&mu7 1>, <&mu7 1>;
+		mbox-names = "tx", "rx";
+		status = "okay";
+	};
+
+	shmem: memory@88000000 {
+		compatible = "mmio-sram";
+		reg = <0x88000000 0x500000>;
+	};
+
+	rsc_table: memory@88220000 {
+		compatible = "mmio-sram";
+		reg = <0x88220000 0x1000>;
+	};
+
+	/* restricted-dma-pool shared by vdev1 and vdev2 in the Linux devicetree */
+	virtio_pool: memory@88300000 {
+		compatible = "mmio-sram";
+		reg = <0x88300000 0x200000>;
+	};
+
+	/* vdev2; its buffers come from the pool shared with vdev1 */
+	virtio_net: virtio-net {
+		compatible = "zephyr,multi-vdev-net";
+		memory-region = <&virtio_pool>;
+		vdev-index = <2>;
+		local-mac-address = [02 00 00 95 00 02];
+		driver-mac-address = [02 00 00 95 00 01];
+	};
+};
+
+&mu7 {
+	status = "okay";
+};

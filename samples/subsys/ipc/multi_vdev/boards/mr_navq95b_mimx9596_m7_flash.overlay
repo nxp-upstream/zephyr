@@ -1,0 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The NOR flash variant uses the same shared memory and mailbox setup. */
+#include "mr_navq95b_mimx9596_m7.overlay"

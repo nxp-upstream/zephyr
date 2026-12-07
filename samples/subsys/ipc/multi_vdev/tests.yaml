@@ -7,8 +7,11 @@ tests:
     build_only: true
     platform_allow:
       - frdm_imx93/mimx9352/m33
+      - mr_navq95b/mimx9596/m7
+      - mr_navq95b/mimx9596/m7/flash
     integration_platforms:
       - frdm_imx93/mimx9352/m33
+      - mr_navq95b/mimx9596/m7/flash
     tags:
       - ipm
       - openamp

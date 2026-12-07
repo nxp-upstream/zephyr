@@ -175,13 +175,22 @@ struct app_data {
 static int vdev_notify(void *priv, uint32_t id)
 {
 	struct app_data *data = priv;
+	int ret;
 
 	// On i.MX, the notify ID is sent in the upper 16 bits of the message,
 	// so we need to shift it down to get the actual ID.
 	if (IS_ENABLED(CONFIG_MBOX_NXP_IMX_MU))
 		id >>= 16;
 
-	return ipm_send(data->ipm_handle, -1, 0, &id, sizeof(id));
+	ret = ipm_send(data->ipm_handle, -1, 0, &id, sizeof(id));
+
+	/*
+	 * With MBOX_NXP_IMX_MU_TX_NO_WAIT the previous word may still be
+	 * unread. The driver reads it after the ring entries above were
+	 * published and then checks every virtqueue, so it covers this
+	 * notification as well.
+	 */
+	return ret == -EBUSY ? 0 : ret;
 }
 
 static int init_vrings(unsigned int vdev_idx, struct virtio_device *vdev,
