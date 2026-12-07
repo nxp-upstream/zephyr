@@ -15,3 +15,17 @@ tests:
     tags:
       - ipm
       - openamp
+  sample.ipc.multi_vdev.net_no_notify:
+    build_only: true
+    extra_configs:
+      - CONFIG_MULTI_VDEV_NET_NO_NOTIFY=y
+      - CONFIG_MULTI_VDEV_NET_POLL_PERIOD_MS=2
+    platform_allow:
+      - mr_navq95b/mimx9596/m7
+      - mr_navq95b/mimx9596/m7/flash
+    integration_platforms:
+      - mr_navq95b/mimx9596/m7/flash
+    tags:
+      - ipm
+      - openamp
+      - net

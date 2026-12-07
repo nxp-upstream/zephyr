@@ -48,4 +48,65 @@ config MULTI_VDEV_NET
 
 endmenu
 
+config MULTI_VDEV_VRING_RANGE_CHECK
+	bool "Refuse vrings outside the shared memory region"
+	help
+	  Check that each vring the remote placed in the resource table lies
+	  completely inside the zephyr,ipc_shm region before using it, and
+	  refuse the device otherwise. Leave it off when the remote may
+	  allocate vrings outside that region.
+
+menuconfig MULTI_VDEV_DRIVER_RESET
+	bool "Recover the entropy and network devices from a driver reset"
+	help
+	  The driver resets a device by writing status 0 and zeroes the rings
+	  on every bind, without notifying the device. With this option the
+	  entropy and network device threads read the status on every
+	  wake-up. When DRIVER_OK goes away, or the rings were zeroed behind
+	  the device, they delete the virtqueues (the network device also
+	  drops its carrier); when DRIVER_OK is set again they read the
+	  vrings from the resource table and create the virtqueues anew. A
+	  network device stopped by a malformed ring also drops its carrier
+	  and waits for the next driver reset.
+	  Without it these threads wait for DRIVER_OK once at start.
+
+	  The rpmsg thread also checks the status and its receive ring and
+	  stops serving rpmsg when the driver went away; rpmsg then needs a
+	  restart of this firmware.
+
+if MULTI_VDEV_DRIVER_RESET
+
+config MULTI_VDEV_POLL_PERIOD_MS
+	int "Status poll period of the device threads in milliseconds"
+	default 0
+	range 0 60000
+	help
+	  The driver writes the status without notifying the device. A
+	  device thread reads it on every notification, and also at this
+	  period when it is not 0, so a reset that is not followed by a
+	  notification is noticed within one period. 0 waits for
+	  notifications only.
+
+config MULTI_VDEV_NET_POLL_PERIOD_MS
+	int "Poll period of the network device thread in milliseconds"
+	default MULTI_VDEV_POLL_PERIOD_MS
+	range 0 60000
+	depends on MULTI_VDEV_NET
+	help
+	  Like MULTI_VDEV_POLL_PERIOD_MS, for the network device thread. Each
+	  wake-up also serves both queues. MULTI_VDEV_NET_NO_NOTIFY needs a
+	  period, which then bounds the latency of frames from the driver.
+
+config MULTI_VDEV_NET_NO_NOTIFY
+	bool "Network device in polling mode"
+	depends on MULTI_VDEV_NET
+	help
+	  Set VRING_USED_F_NO_NOTIFY on both network virtqueues after each
+	  attach, so the driver does not notify for them, and serve the
+	  queues every MULTI_VDEV_NET_POLL_PERIOD_MS. For a driver that
+	  cannot notify from the context it transmits in, for example a Linux
+	  imx_rproc whose mailbox blocks on send.
+
+endif # MULTI_VDEV_DRIVER_RESET
+
 source "Kconfig.zephyr"

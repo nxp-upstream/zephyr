@@ -73,6 +73,30 @@ enum {
 	NUM_SEMAPHORES
 };
 
+#ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
+/*
+ * Driver state as seen by a device thread. The driver writes status 0 on
+ * a reset and zeroes the rings on every bind, without notifying the
+ * device, so the thread polls the status on every wake-up.
+ */
+enum vdev_state {
+	/* Rings may be stale: wait for a status without DRIVER_OK */
+	VDEV_STATE_WAIT_RESET,
+	/* Reset seen: wait for DRIVER_OK */
+	VDEV_STATE_RESET,
+	/* Virtqueues created and in use */
+	VDEV_STATE_UP,
+};
+
+enum vdev_event {
+	VDEV_EVENT_NONE,
+	/* Create the virtqueues now, then call vdev_check_attached() */
+	VDEV_EVENT_ATTACH,
+	/* Stop using and delete the virtqueues, then call vdev_release_vqs() */
+	VDEV_EVENT_DETACH,
+};
+#endif
+
 struct app_data {
 	// Resource table
 	metal_phys_addr_t physmap_rsc_table;
@@ -102,6 +126,9 @@ struct app_data {
 	struct {
 		struct virtio_device *vdev;
 		struct dev_virtio_entropy_device dev_ctx;
+#ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
+		enum vdev_state state;
+#endif
 		struct k_thread thread;
 		K_KERNEL_STACK_MEMBER(stack, 4096);
 	} entropy;
@@ -157,6 +184,9 @@ struct app_data {
 		struct k_thread thread;
 		K_KERNEL_STACK_MEMBER(stack, 4096);
 
+#ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
+		enum vdev_state state;
+#endif
 		struct net_if *iface;
 		/* Serializes the send path with changes of the virtqueues */
 		struct k_mutex lock;
@@ -211,6 +241,19 @@ static int init_vrings(unsigned int vdev_idx, struct virtio_device *vdev,
 		LOG_DBG("vdev%uvring%u is at %08X with notify %u", vdev_idx, v,
 			(unsigned int)rsc_vring->da, rsc_vring->notifyid);
 
+#ifdef CONFIG_MULTI_VDEV_VRING_RANGE_CHECK
+		uintptr_t start = (uintptr_t)rsc_vring->da;
+		uintptr_t end = start + vring_size(rsc_vring->num, rsc_vring->align);
+
+		/* The whole vring must lie in the shared memory region */
+		if (start < (uintptr_t)shm->virt || end <= start ||
+		    end > (uintptr_t)shm->virt + shm->size) {
+			LOG_ERR("vdev%uvring%u at %08X is outside the shared memory",
+				vdev_idx, v, (unsigned int)rsc_vring->da);
+			return -EINVAL;
+		}
+#endif
+
 		ret = rproc_virtio_init_vring(vdev, v, rsc_vring->notifyid,
 					      (void *)rsc_vring->da, shm,
 					      rsc_vring->num, rsc_vring->align);
@@ -220,6 +263,150 @@ static int init_vrings(unsigned int vdev_idx, struct virtio_device *vdev,
 
 	return 0;
 }
+
+#ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
+/*******************************************************************************
+ ******************************** DRIVER RESET *********************************
+ ******************************************************************************/
+#define VDEV_POLL_TIMEOUT(ms)	((ms) ? K_MSEC(ms) : K_FOREVER)
+
+#if defined(CONFIG_MULTI_VDEV_NET_NO_NOTIFY)
+BUILD_ASSERT(CONFIG_MULTI_VDEV_NET_POLL_PERIOD_MS > 0,
+	     "Polling mode needs MULTI_VDEV_NET_POLL_PERIOD_MS");
+#endif
+
+/*
+ * Only the device writes the used index of a ring. For a device module
+ * that returns every chain it takes before the call that took it returns,
+ * such as the entropy and network modules, the used index then equals the
+ * number of chains taken (vq_available_idx), unless the driver zeroed the
+ * ring, for example during a rebind whose short status 0 phase was not
+ * seen. Not valid for modules that keep chains between calls, such as the
+ * GPIO event queue. Called from the thread that serves the device, with
+ * the lock that keeps other users of its queues out, if there are any.
+ */
+static bool vdev_rings_reinitialized(struct virtio_device *vdev)
+{
+	unsigned int i;
+
+	for (i = 0; i < vdev->vrings_num; i++) {
+		struct virtqueue *vq = vdev->vrings_info[i].vq;
+
+		if (!vq) {
+			continue;
+		}
+		BUFFER_INVALIDATE(&vq->vq_ring.used->idx, sizeof(vq->vq_ring.used->idx));
+		if (vq->vq_ring.used->idx != vq->vq_available_idx) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* Poll the status of vdev and return what the caller has to do */
+static enum vdev_event vdev_poll(struct virtio_device *vdev, enum vdev_state *state)
+{
+	uint8_t status = 0;
+	bool driver_ok;
+
+	(void)virtio_get_status(vdev, &status);
+	driver_ok = (status & VIRTIO_CONFIG_STATUS_DRIVER_OK) &&
+		    !(status & VIRTIO_CONFIG_STATUS_FAILED);
+
+	switch (*state) {
+	case VDEV_STATE_WAIT_RESET:
+		if (!driver_ok) {
+			*state = VDEV_STATE_RESET;
+		}
+		break;
+	case VDEV_STATE_RESET:
+		if (driver_ok) {
+			return VDEV_EVENT_ATTACH;
+		}
+		break;
+	case VDEV_STATE_UP:
+		if (!driver_ok) {
+			*state = VDEV_STATE_RESET;
+			return VDEV_EVENT_DETACH;
+		}
+		if (vdev_rings_reinitialized(vdev)) {
+			LOG_WRN("vdev %u: rings reinitialized by the driver",
+				vdev->notifyid);
+			*state = VDEV_STATE_RESET;
+			return VDEV_EVENT_DETACH;
+		}
+		break;
+	}
+
+	return VDEV_EVENT_NONE;
+}
+
+/*
+ * Read the vring addresses again from the resource table (the driver may
+ * move them on every bind) and drop stale cache lines of the zeroed rings.
+ */
+static int vdev_init_vrings(unsigned int vdev_idx, struct virtio_device *vdev,
+			    unsigned int num_vrings, struct metal_io_region *shm)
+{
+	unsigned int v;
+	int ret;
+
+	ret = init_vrings(vdev_idx, vdev, num_vrings, shm);
+	if (ret) {
+		return ret;
+	}
+
+	for (v = 0; v < num_vrings; v++) {
+		struct vring_alloc_info *info = &vdev->vrings_info[v].info;
+
+		BUFFER_INVALIDATE(info->vaddr, vring_size(info->num_descs, info->align));
+	}
+
+	return 0;
+}
+
+/*
+ * After VDEV_EVENT_ATTACH and creating the virtqueues: accept them only on
+ * freshly zeroed rings. Rings with history mean that the device restarted
+ * while the driver kept running, so wait for the next driver reset.
+ */
+static bool vdev_check_attached(struct virtio_device *vdev, enum vdev_state *state)
+{
+	unsigned int i;
+
+	for (i = 0; i < vdev->vrings_num; i++) {
+		struct virtqueue *vq = vdev->vrings_info[i].vq;
+
+		BUFFER_INVALIDATE(&vq->vq_ring.used->idx, sizeof(vq->vq_ring.used->idx));
+		if (vq->vq_ring.used->idx != 0) {
+			LOG_WRN("vdev %u: stale rings, waiting for a driver reset",
+				vdev->notifyid);
+			*state = VDEV_STATE_WAIT_RESET;
+			return false;
+		}
+	}
+
+	*state = VDEV_STATE_UP;
+
+	return true;
+}
+
+/*
+ * virtio_delete_virtqueues() frees the virtqueues but keeps the pointers,
+ * and virtio_create_virtqueues() refuses to create a virtqueue over a
+ * non-NULL pointer.
+ */
+static void vdev_release_vqs(struct virtio_device *vdev)
+{
+	unsigned int i;
+
+	for (i = 0; i < vdev->vrings_num; i++) {
+		vdev->vrings_info[i].vq = NULL;
+	}
+}
+
+#endif /* CONFIG_MULTI_VDEV_DRIVER_RESET */
 
 /*******************************************************************************
  ************************************ RPMSG ************************************
@@ -341,6 +528,37 @@ static int init_rpmsg(struct app_data *data)
 	return 0;
 }
 
+#ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
+/*
+ * Whether the driver reset the rpmsg device: DRIVER_OK is gone, or the
+ * receive ring was zeroed. Chains of the receive queue are taken and
+ * returned by this thread only, in rproc_virtio_notified(), so between two
+ * calls its used index equals the number of chains taken unless the driver
+ * re-initialised the ring. The transmit queue is also used by senders in
+ * other threads and is not checked.
+ *
+ * rpmsg is not restarted: that needs rpmsg_deinit_vdev(), which destroys
+ * the endpoints other threads hold, and new endpoints and name service
+ * announcements. Stopping keeps the device from writing into the rings of
+ * the new driver instance.
+ */
+static bool rpmsg_driver_gone(struct app_data *data)
+{
+	struct virtqueue *vq = data->rpmsg.dev_ctx.rvq;
+	uint8_t status = 0;
+
+	(void)virtio_get_status(data->rpmsg.vdev, &status);
+	if (!(status & VIRTIO_CONFIG_STATUS_DRIVER_OK) ||
+	    (status & VIRTIO_CONFIG_STATUS_FAILED)) {
+		return true;
+	}
+
+	BUFFER_INVALIDATE(&vq->vq_ring.used->idx, sizeof(vq->vq_ring.used->idx));
+
+	return vq->vq_ring.used->idx != vq->vq_available_idx;
+}
+#endif
+
 static void rpmsg_thread(void *p1, void *p2, void *p3)
 {
 	struct app_data *data = p1;
@@ -378,7 +596,17 @@ static void rpmsg_thread(void *p1, void *p2, void *p3)
 	k_thread_name_set(tid, "rpmsg-client");
 
 	for (;;) {
+#ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
+		/* The driver does not notify status changes: poll the status */
+		k_sem_take(sem, VDEV_POLL_TIMEOUT(CONFIG_MULTI_VDEV_POLL_PERIOD_MS));
+
+		if (rpmsg_driver_gone(data)) {
+			LOG_ERR("[RPMSG] driver reset, rpmsg stopped until restart");
+			break;
+		}
+#else
 		k_sem_take(sem, K_FOREVER);
+#endif
 		rproc_virtio_notified(data->rpmsg.vdev, RSC_NOTIFY_ID_ANY);
 	}
 }
@@ -423,6 +651,12 @@ static int init_entropy(struct app_data *data)
 	}
 
 	LOG_INF("[ENTROPY] Wait for remote driver to be ready...");
+#ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
+	/* The thread attaches when it sees DRIVER_OK */
+	data->entropy.state = VDEV_STATE_RESET;
+	ARG_UNUSED(ret);
+	return 0;
+#else
 	rproc_virtio_wait_remote_ready(data->entropy.vdev);
 
 	ret = init_vrings(RSC_TABLE_VDEV_ENTROPY, data->entropy.vdev,
@@ -444,7 +678,46 @@ static int init_entropy(struct app_data *data)
 	LOG_INF("[ENTROPY] vdev ready");
 
 	return 0;
+#endif
 }
+
+#ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
+static void entropy_attach(struct app_data *data)
+{
+	int ret;
+
+	ret = vdev_init_vrings(RSC_TABLE_VDEV_ENTROPY, data->entropy.vdev,
+			       VIRTIO_ENTROPY_VRINGS, &data->mr_shm);
+	if (ret == 0) {
+		ret = dev_virtio_entropy_init_vdev(&data->entropy.dev_ctx,
+						   data->entropy.vdev,
+						   entropy_vedev_callback,
+						   &data->mr_shm);
+	}
+	if (ret) {
+		LOG_ERR("[ENTROPY] Failed to init vdev: %d", ret);
+		vdev_release_vqs(data->entropy.vdev);
+		data->entropy.state = VDEV_STATE_WAIT_RESET;
+		return;
+	}
+
+	if (!vdev_check_attached(data->entropy.vdev, &data->entropy.state)) {
+		dev_virtio_entropy_deinit_vdev(&data->entropy.dev_ctx);
+		vdev_release_vqs(data->entropy.vdev);
+		return;
+	}
+
+	LOG_INF("[ENTROPY] vdev ready");
+}
+
+static void entropy_detach(struct app_data *data)
+{
+	dev_virtio_entropy_deinit_vdev(&data->entropy.dev_ctx);
+	vdev_release_vqs(data->entropy.vdev);
+
+	LOG_INF("[ENTROPY] driver reset, vdev stopped");
+}
+#endif
 
 static void entropy_thread(void *p1, void *p2, void *p3)
 {
@@ -459,7 +732,27 @@ static void entropy_thread(void *p1, void *p2, void *p3)
 		return;
 
 	for (;;) {
+#ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
+		/* The driver does not notify status changes: poll the status */
+		k_sem_take(sem, VDEV_POLL_TIMEOUT(CONFIG_MULTI_VDEV_POLL_PERIOD_MS));
+
+		switch (vdev_poll(data->entropy.vdev, &data->entropy.state)) {
+		case VDEV_EVENT_ATTACH:
+			entropy_attach(data);
+			break;
+		case VDEV_EVENT_DETACH:
+			entropy_detach(data);
+			break;
+		default:
+			break;
+		}
+
+		if (data->entropy.state != VDEV_STATE_UP) {
+			continue;
+		}
+#else
 		k_sem_take(sem, K_FOREVER);
+#endif
 		rproc_virtio_notified(data->entropy.vdev, RSC_NOTIFY_ID_ANY);
 	}
 }
@@ -1239,6 +1532,42 @@ static struct net_stats_eth *net_get_stats(const struct device *dev, struct net_
 }
 #endif
 
+#ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
+/*
+ * Called with data->net.lock held while the device is up: whether the
+ * driver reset the device since the last poll of the thread, or a
+ * malformed ring stopped it. Only the send path uses the receive queue of
+ * the driver, and it holds the lock, so the used index of that queue
+ * equals the number of chains taken unless the driver zeroed the ring.
+ * Wakes the thread to tear down.
+ */
+static bool net_driver_gone(struct app_data *data)
+{
+	struct virtqueue *vq = data->net.dev_ctx.vq_rx;
+	uint8_t status = 0;
+
+	(void)virtio_get_status(data->net.vdev, &status);
+	BUFFER_INVALIDATE(&vq->vq_ring.used->idx, sizeof(vq->vq_ring.used->idx));
+	if (!data->net.dev_ctx.stopped &&
+	    (status & VIRTIO_CONFIG_STATUS_DRIVER_OK) &&
+	    !(status & VIRTIO_CONFIG_STATUS_FAILED) &&
+	    vq->vq_ring.used->idx == vq->vq_available_idx) {
+		return false;
+	}
+
+	k_sem_give(&data->sem[SEM_NET]);
+
+	return true;
+}
+#else
+static bool net_driver_gone(struct app_data *data)
+{
+	ARG_UNUSED(data);
+
+	return false;
+}
+#endif
+
 /* Frame from the Zephyr network stack: pass it to the receive queue of the driver */
 static int net_send(const struct device *dev, struct net_pkt *pkt)
 {
@@ -1246,7 +1575,7 @@ static int net_send(const struct device *dev, struct net_pkt *pkt)
 	int ret;
 
 	k_mutex_lock(&data->net.lock, K_FOREVER);
-	if (!data->net.ready) {
+	if (!data->net.ready || net_driver_gone(data)) {
 #ifdef CONFIG_NET_STATISTICS_ETHERNET
 		data->net.tx_not_ready++;
 #endif
@@ -1295,6 +1624,12 @@ static int init_net(struct app_data *data)
 	}
 
 	LOG_INF("[NET] Wait for remote driver to be ready...");
+#ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
+	/* The thread attaches when it sees DRIVER_OK */
+	data->net.state = VDEV_STATE_RESET;
+	ARG_UNUSED(ret);
+	return 0;
+#else
 	rproc_virtio_wait_remote_ready(data->net.vdev);
 
 	ret = init_vrings(RSC_TABLE_VDEV_NET, data->net.vdev,
@@ -1320,7 +1655,57 @@ static int init_net(struct app_data *data)
 	LOG_INF("[NET] vdev ready");
 
 	return 0;
+#endif
 }
+
+#ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
+/* Called with data->net.lock held */
+static void net_attach(struct app_data *data)
+{
+	int ret;
+
+	ret = vdev_init_vrings(RSC_TABLE_VDEV_NET, data->net.vdev,
+			       VIRTIO_NET_VRINGS, &data->mr_shm);
+	if (ret == 0) {
+		ret = dev_virtio_net_init_vdev(&data->net.dev_ctx, data->net.vdev,
+					       data->net.iface,
+					       DT_REG_ADDR(NET_POOL_NODE),
+					       DT_REG_SIZE(NET_POOL_NODE),
+					       &data->mr_shm);
+	}
+	if (ret) {
+		LOG_ERR("[NET] Failed to init vdev: %d", ret);
+		vdev_release_vqs(data->net.vdev);
+		data->net.state = VDEV_STATE_WAIT_RESET;
+		return;
+	}
+
+	if (!vdev_check_attached(data->net.vdev, &data->net.state)) {
+		dev_virtio_net_deinit_vdev(&data->net.dev_ctx);
+		vdev_release_vqs(data->net.vdev);
+		return;
+	}
+
+	if (IS_ENABLED(CONFIG_MULTI_VDEV_NET_NO_NOTIFY)) {
+		/* Ask the driver not to notify: the thread polls the queues */
+		dev_virtio_net_set_polling(&data->net.dev_ctx);
+	}
+
+	data->net.ready = true;
+	LOG_INF("[NET] vdev ready");
+}
+
+/* Called with data->net.lock held */
+static void net_detach(struct app_data *data, const char *reason)
+{
+	data->net.ready = false;
+	dev_virtio_net_deinit_vdev(&data->net.dev_ctx);
+	vdev_release_vqs(data->net.vdev);
+
+	LOG_INF("[NET] %s, vdev stopped", reason);
+}
+
+#endif /* CONFIG_MULTI_VDEV_DRIVER_RESET */
 
 static void net_thread(void *p1, void *p2, void *p3)
 {
@@ -1334,12 +1719,62 @@ static void net_thread(void *p1, void *p2, void *p3)
 	if (ret)
 		return;
 
+#ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
+	bool was_up = false;
+
+	for (;;) {
+		enum vdev_event event;
+		bool up;
+
+		/*
+		 * The driver does not notify status changes: poll the status.
+		 * A frame waiting for a net_pkt is retried after a short delay.
+		 */
+		if (was_up && dev_virtio_net_tx_pending(&data->net.dev_ctx)) {
+			k_sem_take(sem, K_MSEC(DEV_VIRTIO_NET_RETRY_MS));
+		} else {
+			k_sem_take(sem, VDEV_POLL_TIMEOUT(CONFIG_MULTI_VDEV_NET_POLL_PERIOD_MS));
+		}
+
+		/* The lock keeps net_send() out while the queues change */
+		k_mutex_lock(&data->net.lock, K_FOREVER);
+		if (data->net.state == VDEV_STATE_UP && data->net.dev_ctx.stopped) {
+			/* Malformed ring: no carrier until the driver resets the device */
+			data->net.state = VDEV_STATE_WAIT_RESET;
+			net_detach(data, "malformed ring");
+		} else {
+			event = vdev_poll(data->net.vdev, &data->net.state);
+			if (event == VDEV_EVENT_ATTACH) {
+				net_attach(data);
+			} else if (event == VDEV_EVENT_DETACH) {
+				net_detach(data, "driver reset");
+			}
+		}
+		up = data->net.state == VDEV_STATE_UP;
+		k_mutex_unlock(&data->net.lock);
+
+		if (up != was_up) {
+			if (up) {
+				net_eth_carrier_on(data->net.iface);
+			} else {
+				net_eth_carrier_off(data->net.iface);
+			}
+			was_up = up;
+		}
+
+		/* Only this thread changes the state, so it is still valid */
+		if (up) {
+			rproc_virtio_notified(data->net.vdev, RSC_NOTIFY_ID_ANY);
+		}
+	}
+#else
 	for (;;) {
 		/* A frame waiting for a net_pkt is retried after a short delay */
 		k_sem_take(sem, dev_virtio_net_tx_pending(&data->net.dev_ctx) ?
 				K_MSEC(DEV_VIRTIO_NET_RETRY_MS) : K_FOREVER);
 		rproc_virtio_notified(data->net.vdev, RSC_NOTIFY_ID_ANY);
 	}
+#endif
 }
 
 #endif /* CONFIG_MULTI_VDEV_NET */
