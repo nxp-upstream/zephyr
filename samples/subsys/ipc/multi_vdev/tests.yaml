@@ -6,9 +6,9 @@ tests:
   sample.ipc.multi_vdev:
     build_only: true
     platform_allow:
-      - frdm_imx93_mimx9352_m33
+      - frdm_imx93/mimx9352/m33
     integration_platforms:
-      - frdm_imx93_mimx9352_m33
+      - frdm_imx93/mimx9352/m33
     tags:
       - ipm
       - openamp

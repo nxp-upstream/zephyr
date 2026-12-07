@@ -16,6 +16,7 @@
 #include "virtio_spi.h"
 
 #include "app_virtio_config.h"
+#include "dev_virtio_common.h"
 #include "resource_table.h"
 
 #define DECL_RSC_TABLE_VDEV(_name, _n_vrings) \
@@ -189,6 +190,8 @@ void resource_table_init(void)
 
 	resource_table_ptr = (void *)DT_REG_ADDR(DT_CHOSEN(zephyr_ipc_rsc_table));
 	memcpy(resource_table_ptr, &my_resource_table, size);
+	/* The remote reads the table from memory, not from this core's cache */
+	BUFFER_FLUSH(resource_table_ptr, size);
 #endif
 }
 

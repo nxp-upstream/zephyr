@@ -38,6 +38,7 @@ LOG_MODULE_REGISTER(multi_vdev);
 #include "dev_virtio_can.h"
 
 #include "app_virtio_config.h"
+#include "dev_virtio_common.h"
 
 #define VIRTIO_RPMSG_VRINGS 2
 
@@ -145,7 +146,10 @@ static int init_vrings(unsigned int vdev_idx, struct virtio_device *vdev,
 		rsc_vring = resource_table_get_vring(vdev_idx, v);
 		if (!rsc_vring)
 			return -ENODEV;
-	
+
+		/* da and notifyid were written by the remote */
+		BUFFER_INVALIDATE((void *)rsc_vring, sizeof(*rsc_vring));
+
 		LOG_DBG("vdev%uvring%u is at %08X with notify %u", vdev_idx, v,
 			(unsigned int)rsc_vring->da, rsc_vring->notifyid);
 
@@ -176,6 +180,7 @@ static int rpmsg_recv_cs_callback(struct rpmsg_endpoint *ept, void *data,
 {
 	struct k_sem *sem = priv;
 
+	len = MIN(len, sizeof(rx_sc_msg));
 	memcpy(sc_msg.data, data, len);
 	sc_msg.len = len;
 	k_sem_give(sem);
