@@ -29,3 +29,16 @@ tests:
       - ipm
       - openamp
       - net
+  sample.ipc.multi_vdev.net_link_test:
+    build_only: true
+    extra_args:
+      - EXTRA_CONF_FILE=overlay-net-test.conf
+    platform_allow:
+      - mr_navq95b/mimx9596/m7
+      - mr_navq95b/mimx9596/m7/flash
+    integration_platforms:
+      - mr_navq95b/mimx9596/m7/flash
+    tags:
+      - ipm
+      - openamp
+      - net

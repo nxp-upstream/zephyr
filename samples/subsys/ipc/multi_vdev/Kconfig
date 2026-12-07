@@ -48,6 +48,59 @@ config MULTI_VDEV_NET
 
 endmenu
 
+config MULTI_VDEV_RPMSG_CLIENT_MSG_COUNT
+	int "Messages answered by the rpmsg client sample endpoint"
+	default 100
+	range 0 2147483647
+	help
+	  The rpmsg-client-sample endpoint answers this many messages and is
+	  then destroyed. 0 keeps answering without limit.
+
+config MULTI_VDEV_RPMSG_PRIORITY
+	int "Priority of the rpmsg thread"
+	default 8
+	help
+	  Priority of the thread that hands messages from the driver to the
+	  rpmsg endpoints, for example the replies rpmsgfs waits for. The
+	  other device threads run at priority 8.
+
+config MULTI_VDEV_NET_PRIORITY
+	int "Priority of the network device thread"
+	default 8
+	depends on MULTI_VDEV_NET
+	help
+	  Priority of the thread that copies frames from the driver into the
+	  network stack. Under network load it can keep the CPU busy, so a
+	  less urgent thread only runs while it waits. Threads that wait for
+	  rpmsg replies belong between MULTI_VDEV_RPMSG_PRIORITY and this
+	  priority, bulk network application threads below it.
+
+config MULTI_VDEV_SHELL
+	bool "Shell command with virtio device counters"
+	depends on SHELL
+	help
+	  Add the "vdev stats" shell command. It prints notifications that
+	  were not sent because the previous one was still unread, and the
+	  counters of the network device that the Ethernet statistics do not
+	  show.
+	  With the network device, "vdev memspeed" times 1 MiB copies
+	  between its buffer pool and DTCM in both directions and within
+	  DTCM. The write to the pool is skipped while a driver uses it.
+
+config MULTI_VDEV_RPMSGFS
+	bool "Mount the Linux /tmp directory over rpmsg"
+	depends on FILE_SYSTEM_RPMSGFS
+	# rpmsgfs_fs.c declares its log module "rpmsgfs" without registering
+	# it; its log statements only link with file system logging off
+	depends on !LOG || FS_LOG_LEVEL = 0
+	help
+	  Mount /tmp of the rpmsgfs server on the host at /rpmsgfs, over the
+	  rpmsg device (vdev0). The main thread mounts once rpmsg is ready;
+	  the mount announces an rpmsgfs-<address> channel and waits until
+	  the server has sent its first message, holding the file system
+	  lock until then. With MULTI_VDEV_DRIVER_RESET the mount is removed
+	  when rpmsg stops, so later file operations fail.
+
 config MULTI_VDEV_VRING_RANGE_CHECK
 	bool "Refuse vrings outside the shared memory region"
 	help

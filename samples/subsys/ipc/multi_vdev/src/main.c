@@ -16,10 +16,16 @@
 #include <zephyr/drivers/ipm.h>
 #include <zephyr/drivers/spi.h>
 #include <zephyr/random/random.h>
+#include <zephyr/shell/shell.h>
+#include <zephyr/sys/atomic.h>
 #ifdef CONFIG_MULTI_VDEV_NET
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_pkt.h>
+#endif
+#ifdef CONFIG_MULTI_VDEV_RPMSGFS
+#include <zephyr/fs/fs.h>
+#include <zephyr/fs/rpmsgfs.h>
 #endif
 
 #include <metal/sys.h>
@@ -200,6 +206,16 @@ struct app_data {
 #endif
 
 	struct k_sem sem[NUM_SEMAPHORES];
+
+#ifdef CONFIG_MULTI_VDEV_SHELL
+	/* Notifications not sent because the previous one was still unread */
+	atomic_t notify_skipped;
+#if defined(CONFIG_MULTI_VDEV_NET) && defined(CONFIG_MULTI_VDEV_DRIVER_RESET)
+	/* Carrier transitions of the network device */
+	atomic_t net_link_up;
+	atomic_t net_link_down;
+#endif
+#endif
 } static data_inst;
 
 static int vdev_notify(void *priv, uint32_t id)
@@ -220,7 +236,14 @@ static int vdev_notify(void *priv, uint32_t id)
 	 * published and then checks every virtqueue, so it covers this
 	 * notification as well.
 	 */
-	return ret == -EBUSY ? 0 : ret;
+	if (ret == -EBUSY) {
+#ifdef CONFIG_MULTI_VDEV_SHELL
+		atomic_inc(&data->notify_skipped);
+#endif
+		return 0;
+	}
+
+	return ret;
 }
 
 static int init_vrings(unsigned int vdev_idx, struct virtio_device *vdev,
@@ -457,7 +480,8 @@ void app_rpmsg_client_sample(void *arg1, void *arg2, void *arg3)
 
 	LOG_INF("[RPMSG] Linux sample client responder started");
 
-	while (msg_cnt < 100) {
+	while (CONFIG_MULTI_VDEV_RPMSG_CLIENT_MSG_COUNT == 0 ||
+	       msg_cnt < CONFIG_MULTI_VDEV_RPMSG_CLIENT_MSG_COUNT) {
 		k_sem_take(sem, K_FOREVER);
 		msg_cnt++;
 		LOG_DBG("[RPMSG] rpmsg-client-sample: incoming msg %d: %.*s",
@@ -468,6 +492,43 @@ void app_rpmsg_client_sample(void *arg1, void *arg2, void *arg3)
 
 	LOG_INF("[RPMSG] Linux sample client responder ended");
 }
+
+#ifdef CONFIG_MULTI_VDEV_RPMSGFS
+/* Given when rpmsg is ready, and again when it stopped after a driver reset */
+static K_SEM_DEFINE(rpmsgfs_sem, 0, 2);
+
+static struct fs_mount_t rpmsgfs_mnt = {
+	.type = FS_RPMSGFS,
+	.mnt_point = "/rpmsgfs",
+	.fs_data = "/tmp",
+};
+
+/*
+ * fs_mount() returns once the server has sent its first message on the
+ * announced channel, and holds the file system lock until then. After a
+ * driver reset the replies would never arrive and new requests could land
+ * in the rings of the next driver instance, so the mount is removed and
+ * later file operations fail with -ENOENT. A request already waiting for
+ * its reply at that moment keeps waiting.
+ */
+static void rpmsgfs_run(void)
+{
+	int ret;
+
+	k_sem_take(&rpmsgfs_sem, K_FOREVER);
+	LOG_INF("[RPMSGFS] Wait for the rpmsgfs server...");
+	ret = fs_mount(&rpmsgfs_mnt);
+	if (ret) {
+		LOG_ERR("[RPMSGFS] Failed to mount %s: %d", rpmsgfs_mnt.mnt_point, ret);
+		return;
+	}
+	LOG_INF("[RPMSGFS] %s mounted", rpmsgfs_mnt.mnt_point);
+
+	k_sem_take(&rpmsgfs_sem, K_FOREVER);
+	ret = fs_unmount(&rpmsgfs_mnt);
+	LOG_ERR("[RPMSGFS] rpmsg stopped, unmount %s: %d", rpmsgfs_mnt.mnt_point, ret);
+}
+#endif
 
 static void rpmsg_reset_callback(struct virtio_device *vdev)
 {
@@ -595,6 +656,11 @@ static void rpmsg_thread(void *p1, void *p2, void *p3)
 			      VDEV_THREAD_PRIORITY, 0, K_NO_WAIT);
 	k_thread_name_set(tid, "rpmsg-client");
 
+#ifdef CONFIG_MULTI_VDEV_RPMSGFS
+	rpmsgfs_init_rpmsg(rpdev);
+	k_sem_give(&rpmsgfs_sem);
+#endif
+
 	for (;;) {
 #ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
 		/* The driver does not notify status changes: poll the status */
@@ -602,6 +668,9 @@ static void rpmsg_thread(void *p1, void *p2, void *p3)
 
 		if (rpmsg_driver_gone(data)) {
 			LOG_ERR("[RPMSG] driver reset, rpmsg stopped until restart");
+#ifdef CONFIG_MULTI_VDEV_RPMSGFS
+			k_sem_give(&rpmsgfs_sem);
+#endif
 			break;
 		}
 #else
@@ -1755,8 +1824,14 @@ static void net_thread(void *p1, void *p2, void *p3)
 
 		if (up != was_up) {
 			if (up) {
+#ifdef CONFIG_MULTI_VDEV_SHELL
+				atomic_inc(&data->net_link_up);
+#endif
 				net_eth_carrier_on(data->net.iface);
 			} else {
+#ifdef CONFIG_MULTI_VDEV_SHELL
+				atomic_inc(&data->net_link_down);
+#endif
 				net_eth_carrier_off(data->net.iface);
 			}
 			was_up = up;
@@ -1812,6 +1887,147 @@ static void ipm_callback(const struct device *ipm, void *user_data, uint32_t id,
 		k_sem_give(&data->sem[s]);
 }
 
+#ifdef CONFIG_MULTI_VDEV_SHELL
+/*******************************************************************************
+ ************************************ SHELL ************************************
+ ******************************************************************************/
+/* Counters the Ethernet statistics ("net stats") do not show */
+static int cmd_vdev_stats(const struct shell *sh, size_t argc, char **argv)
+{
+	struct app_data *data = &data_inst;
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	shell_print(sh, "notifications skipped (previous one unread): %ld",
+		    (long)atomic_get(&data->notify_skipped));
+
+#ifdef CONFIG_MULTI_VDEV_NET
+	struct dev_virtio_net_stats st;
+	bool ready, stopped;
+
+	k_mutex_lock(&data->net.lock, K_FOREVER);
+	ready = data->net.ready;
+	stopped = data->net.dev_ctx.stopped;
+	st = data->net.dev_ctx.stats;
+	k_mutex_unlock(&data->net.lock);
+
+	shell_print(sh, "net: %s%s", ready ? "up" : "down",
+		    stopped ? ", stopped by a malformed ring" : "");
+#ifdef CONFIG_MULTI_VDEV_DRIVER_RESET
+	shell_print(sh, "net: link up %ld, link down %ld",
+		    (long)atomic_get(&data->net_link_up),
+		    (long)atomic_get(&data->net_link_down));
+#endif
+	shell_print(sh, "net: chains returned unused %u", st.bad_chains);
+	shell_print(sh, "net: driver receive: frames %u, no buffer %u, bad buffer %u",
+		    st.rx_frames, st.rx_no_buffer, st.rx_bad_buffer);
+	shell_print(sh, "net: driver transmit: frames %u, too short %u, too long %u, "
+		    "not accepted by the stack %u, waits for a net_pkt %u",
+		    st.tx_frames, st.tx_short, st.tx_long, st.tx_stack_drops, st.tx_waits);
+#endif
+
+	return 0;
+}
+
+#ifdef CONFIG_MULTI_VDEV_NET
+#define MEMSPEED_TOTAL	(1024 * 1024)
+#define MEMSPEED_CHUNK	(16 * 1024)
+
+static uint8_t memspeed_buf[MEMSPEED_CHUNK] __aligned(32);
+
+/* Whether a driver currently uses the buffer pool */
+static bool memspeed_pool_in_use(struct app_data *data)
+{
+	struct virtio_device *vdevs[] = {
+#ifdef CONFIG_MULTI_VDEV_ENTROPY
+		data->entropy.vdev,
+#endif
+		data->net.vdev,
+	};
+	uint8_t status;
+
+	for (size_t i = 0; i < ARRAY_SIZE(vdevs); i++) {
+		status = 0;
+		if (vdevs[i] && virtio_get_status(vdevs[i], &status) == 0 &&
+		    (status & VIRTIO_CONFIG_STATUS_DRIVER_OK)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void memspeed_print(const struct shell *sh, const char *name, uint64_t cycles)
+{
+	uint64_t us = k_cyc_to_us_ceil64(cycles);
+
+	shell_print(sh, "%-16s %lu us, %lu MB/s", name, (unsigned long)us,
+		    us ? (unsigned long)(MEMSPEED_TOTAL / us) : 0UL);
+}
+
+/*
+ * Time 1 MiB copies between the buffer pool and DTCM, with the same cache
+ * maintenance the data path uses, and within DTCM.
+ */
+static int cmd_vdev_memspeed(const struct shell *sh, size_t argc, char **argv)
+{
+	struct app_data *data = &data_inst;
+	uint8_t *pool = (uint8_t *)DT_REG_ADDR(NET_POOL_NODE);
+	uint64_t start;
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	BUILD_ASSERT(DT_REG_SIZE(DT_PHANDLE(V_NET_NODE, memory_region)) >= MEMSPEED_TOTAL);
+
+	shell_print(sh, "CPU clock %u Hz (devicetree), cycle counter %u Hz",
+		    (unsigned int)DT_PROP(DT_NODELABEL(cpu0), clock_frequency),
+		    (unsigned int)sys_clock_hw_cycles_per_sec());
+
+	start = k_cycle_get_64();
+	for (size_t off = 0; off < MEMSPEED_TOTAL; off += MEMSPEED_CHUNK) {
+		BUFFER_INVALIDATE(pool + off, MEMSPEED_CHUNK);
+		memcpy(memspeed_buf, pool + off, MEMSPEED_CHUNK);
+	}
+	memspeed_print(sh, "pool to DTCM", k_cycle_get_64() - start);
+
+	start = k_cycle_get_64();
+	for (size_t off = 0; off < MEMSPEED_TOTAL; off += MEMSPEED_CHUNK / 2) {
+		memcpy(memspeed_buf + MEMSPEED_CHUNK / 2, memspeed_buf, MEMSPEED_CHUNK / 2);
+	}
+	memspeed_print(sh, "DTCM to DTCM", k_cycle_get_64() - start);
+
+	/* Writing the pool would corrupt buffers of an attached driver */
+	if (memspeed_pool_in_use(data)) {
+		shell_print(sh, "DTCM to pool     skipped: a driver uses the pool "
+			    "(run before Linux attaches)");
+		return 0;
+	}
+
+	start = k_cycle_get_64();
+	for (size_t off = 0; off < MEMSPEED_TOTAL; off += MEMSPEED_CHUNK) {
+		memcpy(pool + off, memspeed_buf, MEMSPEED_CHUNK);
+		BUFFER_FLUSH(pool + off, MEMSPEED_CHUNK);
+	}
+	memspeed_print(sh, "DTCM to pool", k_cycle_get_64() - start);
+
+	return 0;
+}
+#endif /* CONFIG_MULTI_VDEV_NET */
+
+SHELL_STATIC_SUBCMD_SET_CREATE(vdev_cmds,
+	SHELL_CMD(stats, NULL, "Print virtio device counters", cmd_vdev_stats),
+#ifdef CONFIG_MULTI_VDEV_NET
+	SHELL_CMD(memspeed, NULL, "Time 1 MiB copies between the buffer pool and DTCM",
+		  cmd_vdev_memspeed),
+#endif
+	SHELL_SUBCMD_SET_END
+);
+
+SHELL_CMD_REGISTER(vdev, &vdev_cmds, "Virtio devices", NULL);
+#endif /* CONFIG_MULTI_VDEV_SHELL */
+
 #define SHM_START_ADDR		DT_REG_ADDR(DT_CHOSEN(zephyr_ipc_shm))
 #define SHM_SIZE		DT_REG_SIZE(DT_CHOSEN(zephyr_ipc_shm))
 
@@ -1863,7 +2079,7 @@ static int init_vdevs(struct app_data *data)
 			      K_THREAD_STACK_SIZEOF(data->rpmsg.stack),
 			      rpmsg_thread,
 			      (void *)data, (void *)&data->sem[SEM_RPMSG], NULL,
-			      VDEV_THREAD_PRIORITY, 0, K_NO_WAIT);
+			      CONFIG_MULTI_VDEV_RPMSG_PRIORITY, 0, K_NO_WAIT);
 	k_thread_name_set(tid, "rpmsg");
 
 #ifdef CONFIG_MULTI_VDEV_ENTROPY
@@ -1916,7 +2132,7 @@ static int init_vdevs(struct app_data *data)
 			      K_THREAD_STACK_SIZEOF(data->net.stack),
 			      net_thread,
 			      (void *)data, (void *)&data->sem[SEM_NET], NULL,
-			      VDEV_THREAD_PRIORITY, 0, K_NO_WAIT);
+			      CONFIG_MULTI_VDEV_NET_PRIORITY, 0, K_NO_WAIT);
 	k_thread_name_set(tid, "net");
 #endif
 
@@ -1964,6 +2180,10 @@ int main(void)
 		LOG_INF("Failed to init virtio devices");
 		return ret;
 	}
+
+#ifdef CONFIG_MULTI_VDEV_RPMSGFS
+	rpmsgfs_run();
+#endif
 
 	return 0;
 }
