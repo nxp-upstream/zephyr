@@ -95,6 +95,7 @@ class HardwareReservationManager:
                 fixtures_params=fixtures_params,
             )
             req_dut = self.reserve_dut(matched_req_duts)
+            req_dut.pre_programmed = req_dut.pre_programmed or req_dev.pre_programmed
             self.reserved_duts.append(req_dut)
             exclude_dev_ids.add(req_dut.id)
 

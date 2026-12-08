@@ -140,6 +140,18 @@ def hwmgr() -> HardwareReservationManager:
     return HardwareReservationManager(hwmap, platform='platform1', harness_config=HarnessConfig())
 
 
+def test_hardwareutil_pre_programmed_required_device(hwmap: HardwareMap):
+    config = HarnessConfig(
+        required_devices=[RequiredDevice(platform='platform1', pre_programmed=True)]
+    )
+    manager = HardwareReservationManager(hwmap, platform='platform1', harness_config=config)
+
+    manager.reserve_duts()
+
+    assert manager.reserved_duts[1].pre_programmed
+    manager.release_duts()
+
+
 @pytest.mark.parametrize(
     ('harness_config', 'reserved_duts'),
     [

@@ -204,6 +204,19 @@ def test_if_get_command_flash_command(device: HardwareAdapter) -> None:
     assert device.command == ['flash_command', '--build-dir', 'build', '--board-id', 'p_id', '--with-arg']
 
 
+def test_pre_programmed_device_skips_flash(device: HardwareAdapter, monkeypatch):
+    device.device_config.pre_programmed = True
+    connect = mock.Mock()
+    flash = mock.Mock()
+    monkeypatch.setattr(device, 'connect', connect)
+    monkeypatch.setattr(device, '_flash_and_run', flash)
+
+    device._device_launch()
+
+    connect.assert_called_once_with()
+    flash.assert_not_called()
+
+
 def test_if_hardware_adapter_raises_exception_empty_command(device: HardwareAdapter) -> None:
     device.command = []
     exception_msg = 'Flash command is empty, please verify if it was generated properly.'
