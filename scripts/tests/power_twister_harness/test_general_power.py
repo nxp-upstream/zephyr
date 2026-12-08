@@ -93,6 +93,25 @@ def test_signed_readings(harness, values):
     assert readings == [{'raw': raw, 'voltage_mv': voltage} for raw, voltage in values]
 
 
+def test_power_shield_output_format(harness):
+    log = '''ADC sequence reading [7]:
+- adc@400a0000, channel 0, 2 sequence samples (diff = 0):
+- - -12 = -4mV
+- - 13 = 5mV
+- adc@400a0000, channel 1, 2 sequence samples (diff = 0):
+- - 0 = 0mV
+- - 1 = 0mV
+==== end of reading ==='''
+
+    parsed = harness.general.GeneralPowerShield._parse_adc_data_log(log)
+
+    assert parsed['sequence_number'] == 7
+    channels = parsed['adcs']['adc@400a0000']
+    assert channels['channel_0']['sample_count'] == 2
+    assert channels['channel_0']['readings'][0] == {'raw': -12, 'voltage_mv': -4}
+    assert channels['channel_1']['readings'][1] == {'raw': 1, 'voltage_mv': 0}
+
+
 @pytest.mark.parametrize(
     'log',
     [
