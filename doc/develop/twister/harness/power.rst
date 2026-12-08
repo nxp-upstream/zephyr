@@ -64,6 +64,12 @@ one shared, parameterized fixture to keep the electrically paired boards
 together. The fixture name is local to the hardware map; ``power_pair`` is
 only an example.
 
+The ``platform`` field is required for each hardware-map entry so Twister can
+identify the board and select its build and runner settings. It is not needed
+in the ``required_devices`` entry when the monitor uses the same platform as
+the primary DUT. If the monitor uses a different board, set its actual
+platform in the hardware map and add ``platform`` to ``required_devices``.
+
 .. code-block:: yaml
 
    - connected: true
