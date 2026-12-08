@@ -50,11 +50,6 @@ Differential routes use the signed reading from ``channels_p`` to calculate curr
 they do not require a separate reading from ``channels_n``. Since a differential shunt
 reading does not provide the rail voltage, these routes do not export voltage or power.
 
-The monitor application may be the ``adc_power_measure`` application from the
-``hakehuang/power_shield`` repository. Its output is consumed directly, including
-signed raw and millivolt readings and the optional ``(diff = 0|1)`` annotation in
-ADC channel headers. No changes to the shield application's output are required.
-
 Configure the power shield DUTs
 ================================
 
@@ -85,9 +80,9 @@ only an example.
      fixtures:
        - power_pair:lab1
 
-The monitor DUT must already contain the ``adc_power_measure`` image. The
-primary DUT and monitor DUT must be wired according to the selected route
-configuration in ``probe_settings.yaml``.
+Build and flash the ADC monitor image from the power shield application
+onto the monitor DUT. The primary DUT and monitor DUT must be wired according
+to the selected route configuration in ``probe_settings.yaml``.
 
 When the test is declared as a Twister pytest test, reserve the monitor DUT
 with a required-device entry matching the same fixture parameter:

@@ -45,7 +45,7 @@ def reading_log(*values, count=None):
     count = len(values) if count is None else count
     return (
         'ADC sequence reading [1]:\n'
-        f'- adc@1234, channel 0, {count} sequence samples:\n'
+        f'- adc@1234, channel 0, {count} sequence samples (diff = 0):\n'
         + '\n'.join(f'- - {raw} = {voltage}mV' for raw, voltage in values)
     )
 

@@ -584,7 +584,7 @@ class GeneralPowerShield(PowerMonitor):
             if line.startswith('- adc@'):
                 adc_match = re.search(
                     r'- adc@([0-9a-fA-F]+),\s*channel\s+(\d+),\s*'
-                    r'(\d+)\s+sequence samples(?:\s+\(diff\s*=\s*[01]\))?:',
+                    r'(\d+)\s+sequence samples\s+\(diff\s*=\s*[01]\):',
                     line,
                 )
                 if not adc_match:
