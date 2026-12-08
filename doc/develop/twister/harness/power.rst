@@ -55,5 +55,67 @@ The monitor application may be the ``adc_power_measure`` application from the
 signed raw and millivolt readings and the optional ``(diff = 0|1)`` annotation in
 ADC channel headers. No changes to the shield application's output are required.
 
+Configure the power shield DUTs
+================================
+
+The general ADC probe needs two DUTs:
+
+* the primary DUT running the test image; and
+* a second DUT running the ADC monitor image from the power shield
+  application.
+
+For hardware testing, register both boards in the Twister hardware map. Use
+one shared, parameterized fixture to keep the electrically paired boards
+together. The fixture name is local to the hardware map; ``power_pair`` is
+only an example.
+
+.. code-block:: yaml
+
+   - connected: true
+     id: dut-main
+     platform: mimxrt1060_evk@C/mimxrt1062/qspi
+     serial: /dev/ttyACM0
+     fixtures:
+       - power_pair:lab1
+
+   - connected: true
+     id: dut-power-shield
+     platform: mimxrt1060_evk@C/mimxrt1062/qspi
+     serial: /dev/ttyACM1
+     fixtures:
+       - power_pair:lab1
+
+The monitor DUT must already contain the ``adc_power_measure`` image. The
+primary DUT and monitor DUT must be wired according to the selected route
+configuration in ``probe_settings.yaml``.
+
+When the test is declared as a Twister pytest test, reserve the monitor DUT
+with a required-device entry matching the same fixture parameter:
+
+.. code-block:: yaml
+
+   harness: pytest
+   harness_config:
+     fixture: power_pair:lab1
+     required_devices:
+       - fixture:
+           - power_pair:lab1
+
+The probe and measurement settings can be supplied on the pytest command line.
+This is useful when running the harness directly or when the test YAML does
+not provide ``pytest_args``:
+
+.. code-block:: console
+
+   pytest scripts/pylib/power-twister-harness/test_power.py \
+     --probe-class general_powershield \
+     --testdata '{"elements_to_trim":100,"min_peak_distance":40,"min_peak_height":0.008,"peak_padding":40,"measurement_duration":20,"num_of_transitions":6,"expected_rms_values":[],"tolerance_percentage":20}'
+
+The ``--probe-class general_powershield`` option selects the ADC monitor
+implementation. The ``--testdata`` option is required by the pytest fixture
+and must contain all eight measurement keys. A direct pytest run still needs
+the Twister harness ``duts`` fixture, or an equivalent fixture supplied by the
+caller, to provide the primary and monitor DUT adapters.
+
 Missing channel data, malformed readings, and incomplete sample counts fail the measurement.
 They are not converted into zero-valued measurements. A valid zero ADC reading is accepted.
