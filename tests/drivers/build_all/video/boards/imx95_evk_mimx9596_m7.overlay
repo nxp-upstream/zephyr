@@ -1,0 +1,97 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	test_i2c: i2c {
+		compatible = "vnd,i2c";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		test_imager0: imager@0 {
+			compatible = "zephyr,video-emul-imager";
+			reg = <0>;
+
+			port {
+				test_imager0_out: endpoint {
+					remote-endpoint-label = "test_formatter0_in";
+				};
+			};
+		};
+
+		test_imager2: imager@2 {
+			compatible = "zephyr,video-emul-imager";
+			reg = <2>;
+
+			port {
+				test_imager2_out: endpoint {
+					remote-endpoint-label = "test_formatter1_in";
+				};
+			};
+		};
+	};
+};
+
+/* The emulated sources stand in for CSI receiver outputs in this build-only graph. */
+&csi_formatter0 {
+	status = "okay";
+
+	ports {
+		port@0 {
+			test_formatter0_in: endpoint {
+				remote-endpoint-label = "test_imager0_out";
+			};
+		};
+
+		port@1 {
+			test_formatter0_out: endpoint {
+				remote-endpoint-label = "test_isi_ch0_in";
+			};
+		};
+	};
+};
+
+&csi_formatter1 {
+	status = "okay";
+
+	ports {
+		port@0 {
+			test_formatter1_in: endpoint {
+				remote-endpoint-label = "test_imager2_out";
+			};
+		};
+
+		port@1 {
+			test_formatter1_out: endpoint {
+				remote-endpoint-label = "test_isi_ch2_in";
+			};
+		};
+	};
+};
+
+&isi {
+	status = "okay";
+};
+
+&isi_ch0 {
+	status = "okay";
+
+	port {
+		test_isi_ch0_in: endpoint {
+			remote-endpoint-label = "test_formatter0_out";
+		};
+	};
+};
+
+&isi_ch2 {
+	status = "okay";
+	input-port = <1>;
+
+	port {
+		test_isi_ch2_in: endpoint {
+			remote-endpoint-label = "test_formatter1_out";
+		};
+	};
+};
