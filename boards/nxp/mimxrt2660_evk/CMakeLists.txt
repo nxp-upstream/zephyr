@@ -7,6 +7,8 @@
 zephyr_library()
 zephyr_include_directories(.)
 
+zephyr_library_sources_ifdef(CONFIG_GPIO_PCA_SERIES board.c)
+
 # Boot data the ROM reads before the image runs: the flash configuration block
 # for the NOR and, when explicitly enabled, the XSPI1 PSRAM configuration data.
 if(CONFIG_NXP_IMXRT_BOOT_HEADER)
