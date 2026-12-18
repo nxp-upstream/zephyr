@@ -60,3 +60,7 @@ tests:
       - CONFIG_SPI_NXP_LPSPI_RTIO_DMA_OVERRIDE_THRESHOLD=y
       - CONFIG_SPI_NXP_LPSPI_RTIO_DMA_THRESHOLD=0
       - CONFIG_TEST_SPI_PM_LPSPI=y
+  drivers.spi.pm.system.nor:
+    platform_allow: frdm_mcxw70/mcxw70ac
+    integration_platforms: [frdm_mcxw70/mcxw70ac]
+    extra_conf_files: [system.conf]

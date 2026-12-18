@@ -19,3 +19,8 @@ verifies that a timed-out transfer does not leave the controller busy.
 The DMA scenarios provide DMA request routing in a test-only overlay.
 The standalone DMA scenario accesses the NOR directly rather than running
 the SPI NOR driver's startup sequence.
+
+The system case on FRDM-MCXW70 verifies the first NOR access after both
+Sleep and Deep Sleep. The SPI controller uses system-managed device PM.
+The test suspends and resumes the NOR from the test thread because the
+SPI NOR callbacks make blocking SPI calls and cannot run in idle context.
