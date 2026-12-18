@@ -576,6 +576,10 @@ Deprecated APIs and options
     ``mosi-gpios``/``miso-gpios``-style devicetree properties of the bindings listed in the
     migration guide.
 
+  * NXP LPSPI controllers now support device power management. Controllers in
+    a power domain restore their SPI configuration after power loss before
+    resuming. In-flight transfers and held chip selects prevent suspend.
+
 * Timer
 
   * New :c:func:`sys_clock_no_timeout` hook for handling of

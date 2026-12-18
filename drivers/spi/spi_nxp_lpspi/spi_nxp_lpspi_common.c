@@ -385,10 +385,8 @@ void lpspi_pm_stop_dma(const struct device *dev, const struct device *tx_dev, ui
 int spi_lpspi_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
 #ifdef CONFIG_PM_DEVICE
-	if (dev->pm_base != NULL) {
-		return lpspi_pm_release(dev);
-	}
-#endif
+	return lpspi_pm_release(dev);
+#else
 	struct lpspi_data *data = dev->data;
 	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 
@@ -406,6 +404,7 @@ int spi_lpspi_release(const struct device *dev, const struct spi_config *spi_cfg
 	spi_context_unlock_unconditionally(&data->ctx);
 
 	return 0;
+#endif
 }
 
 static inline int lpspi_validate_xfer_args(const struct spi_config *spi_cfg)
@@ -678,10 +677,8 @@ int lpspi_configure(const struct device *dev, const struct spi_config *spi_cfg)
 		data->pm.ccr = ccr;
 		data->pm.tcr = tcr;
 		data->pm.configured = true;
-	} else if (dev->pm_base != NULL) {
-		lpspi_pm_abort(dev);
 	} else {
-		data->pm.configured = false;
+		lpspi_pm_abort(dev);
 	}
 #endif
 	return ret;
