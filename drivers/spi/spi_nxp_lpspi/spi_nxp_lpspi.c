@@ -213,25 +213,32 @@ static inline void lpspi_handle_tx_irq(const struct device *dev)
 	lpspi_next_tx_fill(dev);
 }
 
-static inline void lpspi_end_xfer(const struct device *dev)
+static void lpspi_complete_xfer(const struct device *dev)
 {
-	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 	struct lpspi_data *data = dev->data;
-	struct spi_context *ctx = &data->ctx;
 
 #ifdef CONFIG_CPU_CORTEX_M
 	const struct lpspi_config *config = dev->config;
 	NVIC_ClearPendingIRQ(config->irqn);
 #endif
-
-	if (!(ctx->config->operation & SPI_HOLD_ON_CS)) {
-		base->TCR = lpspi_read_tcr(base) & ~(LPSPI_TCR_CONT_MASK | LPSPI_TCR_CONTC_MASK);
-		/* don't need to wait for TCR since we are at end of xfer + in IRQ context */
-	}
-	spi_context_cs_control(ctx, false);
+	spi_context_cs_control(&data->ctx, false);
+	lpspi_pm_finish(dev);
 
 	/* Last, as the caller may start the next transfer as soon as it is woken */
-	spi_context_complete(ctx, dev, 0);
+	spi_context_complete(&data->ctx, dev, 0);
+}
+
+static void lpspi_end_xfer(const struct device *dev)
+{
+	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
+	struct lpspi_data *data = dev->data;
+
+	if (!(data->ctx.config->operation & SPI_HOLD_ON_CS)) {
+		base->TCR = lpspi_read_tcr(base) & ~(LPSPI_TCR_CONT_MASK | LPSPI_TCR_CONTC_MASK);
+	}
+	if (!lpspi_pm_defer_finish(dev, base)) {
+		lpspi_complete_xfer(dev);
+	}
 }
 
 static void lpspi_isr(const struct device *dev)
@@ -242,7 +249,18 @@ static void lpspi_isr(const struct device *dev)
 	struct lpspi_driver_data *lpspi_data = (struct lpspi_driver_data *)data->driver_data;
 	uint8_t word_size_bytes = lpspi_data->word_size_bytes;
 	struct spi_context *ctx = &data->ctx;
-	uint32_t status_flags = base->SR;
+	uint32_t status_flags;
+
+	if (!lpspi_pm_active(dev)) {
+		return;
+	}
+	if (lpspi_pm_finish_pending(dev)) {
+		if (lpspi_pm_finish_ready(base)) {
+			lpspi_complete_xfer(dev);
+		}
+		return;
+	}
+	status_flags = base->SR;
 
 	if (status_flags & LPSPI_SR_RDF_MASK && base->IER & LPSPI_IER_RDIE_MASK) {
 		lpspi_handle_rx_irq(dev);
@@ -316,8 +334,8 @@ static void lpspi_isr(const struct device *dev)
 	lpspi_fill_tx_fifo_nop(dev, max_fill);
 }
 
-static void lpspi_controller_setup_native_cs(const struct device *dev,
-					     const struct spi_config *spi_cfg)
+static int lpspi_controller_setup_native_cs(const struct device *dev,
+					    const struct spi_config *spi_cfg)
 {
 	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 
@@ -333,7 +351,7 @@ static void lpspi_controller_setup_native_cs(const struct device *dev,
 	}
 
 	/* tcr is written to tx fifo */
-	lpspi_wait_tx_fifo_empty(dev);
+	return lpspi_wait_tx_fifo_empty(dev);
 }
 
 static int transceive(const struct device *dev, const struct spi_config *spi_cfg,
@@ -349,6 +367,10 @@ static int transceive(const struct device *dev, const struct spi_config *spi_cfg
 	int ret = 0;
 
 	spi_context_lock(&data->ctx, asynchronous, cb, userdata, spi_cfg);
+	ret = lpspi_pm_start(dev);
+	if (ret != 0) {
+		goto unlock;
+	}
 
 	lpspi_data->word_size_bytes =
 		DIV_ROUND_UP(SPI_WORD_SIZE_GET(spi_cfg->operation), BITS_PER_BYTE);
@@ -370,7 +392,9 @@ static int transceive(const struct device *dev, const struct spi_config *spi_cfg
 		 * CS must be deasserted in order to clock all words,
 		 * so HOLD_ON_CS flag cannot be supported.
 		 */
-		return -EINVAL;
+		LOG_ERR("Native chip select hold is not supported");
+		ret = -EINVAL;
+		goto error;
 	}
 
 	lpspi_data->lpspi_op_mode = op_mode;
@@ -393,7 +417,10 @@ static int transceive(const struct device *dev, const struct spi_config *spi_cfg
 	lpspi_data->words_clocked = 0;
 
 	LOG_DBG("Starting LPSPI transfer");
-	spi_context_cs_control(ctx, true);
+	ret = lpspi_assert_cs(dev);
+	if (ret != 0) {
+		goto error;
+	}
 
 	if (op_mode == SPI_OP_MODE_CONTROLLER) {
 		/* set watermarks to 0 so get tx interrupt when fifo empty
@@ -414,7 +441,11 @@ static int transceive(const struct device *dev, const struct spi_config *spi_cfg
 	lpspi_enable(base, true);
 
 	if (op_mode == SPI_OP_MODE_CONTROLLER) {
-		lpspi_controller_setup_native_cs(dev, spi_cfg);
+		ret = lpspi_controller_setup_native_cs(dev, spi_cfg);
+		if (IS_ENABLED(CONFIG_PM_DEVICE) && ret != 0) {
+			lpspi_pm_abort(dev);
+			goto error;
+		}
 	}
 
 	/* start the transfer sequence which are handled by irqs */
@@ -430,7 +461,27 @@ static int transceive(const struct device *dev, const struct spi_config *spi_cfg
 		return ret;
 	}
 
+#ifdef CONFIG_PM_DEVICE
+	if (ret == -ETIMEDOUT) {
+		unsigned int key = irq_lock();
+
+		if (lpspi_pm_active(dev)) {
+			lpspi_pm_abort(dev);
+			lpspi_pm_finish(dev);
+		}
+#ifdef CONFIG_MULTITHREADING
+		k_sem_reset(&ctx->sync);
+#else
+		atomic_clear(&ctx->ready);
+#endif
+		irq_unlock(key);
+	}
+#endif
+	goto unlock;
+
 error:
+	lpspi_pm_finish(dev);
+unlock:
 	/* Not from the ISR: the next caller could then take this caller's
 	 * completion from the shared semaphore.
 	 */
@@ -494,6 +545,7 @@ static int lpspi_init(const struct device *dev)
 
 #define LPSPI_INIT(n)                                                                              \
 	SPI_NXP_LPSPI_COMMON_INIT(n)                                                               \
+	PM_DEVICE_DT_INST_DEFINE(n, lpspi_pm_action);                                                \
 	SPI_LPSPI_CONFIG_INIT(n)                                                              \
                                                                                                    \
 	static struct lpspi_driver_data lpspi_##n##_driver_data;                                   \
@@ -503,7 +555,7 @@ static int lpspi_init(const struct device *dev)
 		.driver_data = &lpspi_##n##_driver_data,                                           \
 	};                                                                                         \
                                                                                                    \
-	SPI_DEVICE_DT_INST_DEFINE(n, lpspi_init, NULL, &lpspi_data_##n,                            \
+	SPI_DEVICE_DT_INST_DEFINE(n, lpspi_init, PM_DEVICE_DT_INST_GET(n), &lpspi_data_##n,         \
 				  &lpspi_config_##n, POST_KERNEL, CONFIG_SPI_INIT_PRIORITY,     \
 				  &lpspi_driver_api);
 

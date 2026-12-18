@@ -305,10 +305,70 @@ int lpspi_pm_action(const struct device *dev, enum pm_device_action action)
 	return ret;
 }
 
+static int lpspi_pm_release(const struct device *dev)
+{
+	struct lpspi_data *data = dev->data;
+	struct spi_context *ctx = &data->ctx;
+	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
+	k_spinlock_key_t key = k_spin_lock(&data->pm.lock);
+	bool held = data->pm.held;
+	int ret = 0;
+
+	if (data->pm.active) {
+		k_spin_unlock(&data->pm.lock, key);
+		return -EBUSY;
+	}
+	data->pm.active = held;
+	k_spin_unlock(&data->pm.lock, key);
+
+	if (held) {
+		unsigned int cycles = LPSPI_PM_MAX_WAIT_CYCLES;
+
+		if (data->pm.configured && (base->CFGR1 & LPSPI_CFGR1_MASTER_MASK)) {
+			base->TCR = data->pm.tcr;
+			while (!lpspi_is_idle(base) && cycles != 0) {
+				cycles--;
+			}
+			if (cycles == 0) {
+				LOG_ERR("Timed out releasing LPSPI chip select");
+				lpspi_pm_abort(dev);
+				ret = -ETIMEDOUT;
+			}
+		}
+#ifndef DT_SPI_CTX_HAS_NO_CS_GPIOS
+		if (ret == 0 && data->pm.held_gpio.cs_is_gpio) {
+			ret = lpspi_deassert_held_gpio(&data->pm.held_gpio);
+		}
+#endif
+		if (ret == 0) {
+			data->pm.held = false;
+		}
+		lpspi_pm_finish(dev);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	/* CS is already inactive; do not touch GPIO again after dropping the PM lock. */
+#ifdef CONFIG_MULTITHREADING
+	if (!k_sem_count_get(&ctx->lock)) {
+		ctx->owner = NULL;
+		k_sem_give(&ctx->lock);
+	}
+#else
+	ARG_UNUSED(ctx);
+#endif
+	return ret;
+}
 #endif
 
 int spi_lpspi_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
+#ifdef CONFIG_PM_DEVICE
+	if (dev->pm_base != NULL) {
+		return lpspi_pm_release(dev);
+	}
+#endif
 	struct lpspi_data *data = dev->data;
 	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 
@@ -598,6 +658,8 @@ int lpspi_configure(const struct device *dev, const struct spi_config *spi_cfg)
 		data->pm.ccr = ccr;
 		data->pm.tcr = tcr;
 		data->pm.configured = true;
+	} else if (dev->pm_base != NULL) {
+		lpspi_pm_abort(dev);
 	} else {
 		data->pm.configured = false;
 	}
