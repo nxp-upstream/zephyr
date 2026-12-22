@@ -23,7 +23,6 @@ tests:
       - s32z2xxdc2/s32z270/rtu1
       - s32z2xxdc2@D/s32z270/rtu0
       - s32z2xxdc2@D/s32z270/rtu1
-      - s32k5xxcvb/s32k566/r52
       - panb611evb/nrf54l15/cpuapp
       - panb611evb/nrf54l15/cpuapp/ns
       - panb611evb/nrf54l15/cpuflpr
@@ -165,7 +164,6 @@ tests:
       - s32z2xxdc2/s32z270/rtu1
       - s32z2xxdc2@D/s32z270/rtu0
       - s32z2xxdc2@D/s32z270/rtu1
-      - s32k5xxcvb/s32k566/r52
     integration_platforms:
       - s32z2xxdc2/s32z270/rtu0
   sample.drivers.watchdog.nrf_gswdt:
