@@ -17,6 +17,10 @@
 #define MCME_SWT_STARTUP_COFB_IDX       1
 #define MCME_SWT_STARTUP_PARTITION_IDX  2
 
+#define MCME_MSCM_REQ                   BIT(5)
+#define MCME_MSCM_COFB_IDX              1
+#define MCME_MSCM_PARTITION_IDX         2
+
 /*
  * The SWT startup is enabled by default, with a timeout of 320 counter clocks.
  * Since the watchdog driver disables the watchdog too late, use the watchdog hook
@@ -28,6 +32,9 @@ void swt_disable(void)
 
 	mc_me_configure_cofb(MCME_SWT_STARTUP_PARTITION_IDX,
 			     MCME_SWT_STARTUP_COFB_IDX, MCME_SWT_STARTUP_REQ);
+
+	mc_me_configure_cofb(MCME_MSCM_PARTITION_IDX,
+			     MCME_MSCM_COFB_IDX, MCME_MSCM_REQ);
 
 	reg_val = sys_read32(SWT_STARTUP_CR);
 	sys_write32(reg_val & ~SWT_CR_WEN, SWT_STARTUP_CR);

@@ -127,6 +127,9 @@ IF ("&loadTo"=="mram")
 )
 ELSE
 (
+  ; DO ~~/demo/arm/hardware/s32k5/misc/s32k5_enable.cmm CORE=CM7-1 ENABLE BOOTADDR=ADDRESS.OFFSET(_vector_start)
+  SYStem.Attach
+  Break
   Data.LOAD.Elf &elfFile
 )
 

@@ -17,27 +17,27 @@
 #if defined(CONFIG_SOC_SERIES_S32K5)
 static const OsIf_ConfigType OsIf_xPredefinedConfig =
 {
-    /*.counterId */         0,
-    /*.counterFrequency */  0U
+	.counterId = 0U,
+	.counterFrequency = 0U
 };
 
 const OsIf_ConfigType *const OsIf_apxPredefinedConfig[OSIF_MAX_COREIDX_SUPPORTED] =
 {
-    &OsIf_xPredefinedConfig
+	&OsIf_xPredefinedConfig
 };
 
 static boolean OsIf_abMdlInit;
 
 boolean *const OsIf_apxMdlInitArray[1U] =
 {
-    &OsIf_abMdlInit
+	&OsIf_abMdlInit
 };
 
 static uint32 OsIf_au32InternalFrequencies;
 
 uint32 *const OsIf_apxInternalFrequenciesArray[1U] =
 {
-    &OsIf_au32InternalFrequencies
+	&OsIf_au32InternalFrequencies
 };
 #else
 /* Required by OsIf timer initialization but not used with Zephyr, so no values configured */

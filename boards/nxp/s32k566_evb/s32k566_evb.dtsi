@@ -56,6 +56,23 @@
 	chosen {
 		zephyr,console = &lpe_lpuart0;
 		zephyr,shell-uart = &lpe_lpuart0;
+		zephyr,canbus = &canxl1;
+	};
+
+	can_phy0: can-phy0 {
+		compatible = "nxp,tja1463", "can-transceiver-gpio";
+		enable-gpios = <&gpioq 4 GPIO_ACTIVE_HIGH>;
+		standby-gpios = <&gpiot 12 GPIO_ACTIVE_LOW>;
+		max-bitrate = <8000000>;
+		#phy-cells = <0>;
+	};
+
+	can_phy1: can-phy1 {
+		compatible = "nxp,tja1463", "can-transceiver-gpio";
+		enable-gpios = <&gpioo 12 GPIO_ACTIVE_HIGH>;
+		standby-gpios = <&gpiou 5 GPIO_ACTIVE_LOW>;
+		max-bitrate = <8000000>;
+		#phy-cells = <0>;
 	};
 };
 
@@ -63,7 +80,7 @@
 	status = "okay";
 };
 
-&gpiop {
+&gpion {
 	status = "okay";
 };
 
@@ -71,7 +88,19 @@
 	status = "okay";
 };
 
-&gpion {
+&gpiop {
+	status = "okay";
+};
+
+&gpioq {
+	status = "okay";
+};
+
+&gpiot {
+	status = "okay";
+};
+
+&gpiou {
 	status = "okay";
 };
 
@@ -89,5 +118,19 @@
 	pinctrl-0 = <&lpe_lpuart0_default>;
 	pinctrl-names = "default";
 	current-speed = <115200>;
+	status = "okay";
+};
+
+&flexcan6 {
+	pinctrl-0 = <&flexcan6_default>;
+	pinctrl-names = "default";
+	phys = <&can_phy0>;
+	status = "okay";
+};
+
+&canxl1 {
+	pinctrl-0 = <&canxl1_default>;
+	pinctrl-names = "default";
+	phys = <&can_phy1>;
 	status = "okay";
 };

@@ -25,4 +25,28 @@
 			input-enable;
 		};
 	};
+
+	flexcan6_default: flexcan6_default {
+		group0 {
+			pinmux = <PF10_CAN6_TX>;
+			output-enable;
+		};
+
+		group1 {
+			pinmux = <PF13_CAN6_RX>;
+			input-enable;
+		};
+	};
+
+	canxl1_default: canxl1_default {
+		group0 {
+			pinmux = <PE6_CANXL1_TX>;
+			output-enable;
+		};
+
+		group1 {
+			pinmux = <PB10_CANXL1_RX>;
+			input-enable;
+		};
+	};
 };

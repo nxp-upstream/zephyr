@@ -23,17 +23,17 @@
 
 		sram0: sram@21000000 {
 			compatible = "mmio-sram";
-			reg = <0x21000000 DT_SIZE_K(512)>;
+			reg = <0x21000000 DT_SIZE_M(1)>;
 		};
 
-		sram1: sram@21080000 {
+		sram1: sram@21100000 {
 			compatible = "mmio-sram";
-			reg = <0x21080000 DT_SIZE_K(512)>;
+			reg = <0x21100000 DT_SIZE_M(1)>;
 		};
 
-		sram2: sram@21100000 {
+		sram2: sram@21200000 {
 			compatible = "mmio-sram";
-			reg = <0x21100000 DT_SIZE_K(512)>;
+			reg = <0x21200000 DT_SIZE_M(1)>;
 		};
 
 		cpe_sram: sram@22000000 {
@@ -255,7 +255,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x40290000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN0_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -265,7 +265,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x40294000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN1_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -275,7 +275,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x40298000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN2_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -285,7 +285,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x4029c000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN3_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -295,7 +295,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x402a0000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN4_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -305,7 +305,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x402a4000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN5_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -315,7 +315,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x402a8000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN6_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -325,7 +325,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x402ac000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN7_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -591,7 +591,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x406ac000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN10_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -601,7 +601,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x406b0000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN8_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -611,7 +611,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x406b4000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN9_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -681,6 +681,7 @@
 		lpuart21: uart@406f4000 {
 			compatible = "nxp,lpuart";
 			reg = <0x406f4000 0x4000>;
+			clocks = <&clock NXP_S32_LPUART_MSC_CLK>;
 			status = "disabled";
 		};
 
@@ -703,9 +704,10 @@
 				reg = <0x40805724 0x02>, <0x40804700 0x40>;
 				reg-names = "pgpdo", "mscr";
 				interrupt-parent = <&eirq4>;
-				interrupts = <0 5>, <1 4>, <2 0>, <3 14>, <4 10>,
-					     <6 11>, <7 6>, <8 7>, <9 8>,
-					     <10 1>, <11 9>, <12 12>, <14 5>;
+				interrupts = <0 5>, <1 4>, <2 0>, <3 14>,
+					     <4 10>, <6 11>, <7 6>, <8 7>,
+					     <9 8>, <10 1>, <11 9>, <12 12>,
+					     <14 5>;
 				gpio-controller;
 				#gpio-cells = <2>;
 				ngpios = <16>;
@@ -753,7 +755,7 @@
 
 			gpiow: gpio@4080572e {
 				compatible = "nxp,siul2-gpio";
-				reg = <0x4080572e 0x02>, <0x408047C0 0x40>;
+				reg = <0x4080572e 0x02>, <0x408047c0 0x40>;
 				reg-names = "pgpdo", "mscr";
 				interrupt-parent = <&eirq4>;
 				interrupts = <0 10>, <1 13>, <2 9>, <3 14>,
@@ -885,7 +887,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x4089c000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN11_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -895,7 +897,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x408a0000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN12_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -905,7 +907,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x408a4000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN13_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -915,7 +917,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x408a8000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN14_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -925,7 +927,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x408ac000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN15_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -935,7 +937,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x408b0000 0x4000>;
 			clocks = <&clock NXP_S32_FLEXCAN16_PE_NOGATE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 		};
@@ -997,7 +999,7 @@
 		lpe_swt: watchdog@4207c000 {
 			compatible = "nxp,s32-swt";
 			reg = <0x4207c000 0x4000>;
-			clocks = <&clock NXP_S32_SAFE_CLK>;
+			clocks = <&clock NXP_S32_LPE_SWT_COUNTER_IP_CLK>;
 			service-mode = "fixed";
 			status = "disabled";
 		};
@@ -1112,7 +1114,7 @@
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x42174000 0x4000>;
 			clocks = <&clock NXP_S32_LPE_FLEXCAN_PE_CLK>;
-			number-of-mb = <96>;
+			number-of-mb = <128>;
 			timing-registers = "encbt";
 			interrupt-names = "ored", "ored_0_96_mb";
 			status = "disabled";
@@ -1121,7 +1123,7 @@
 		lpe_lpi2c: i2c@42178000 {
 			compatible = "nxp,lpi2c";
 			reg = <0x42178000 0x4000>;
-			clocks = <&clock NXP_S32_LPE_LPI2C_CLK>;
+			clocks = <&clock NXP_S32_LPE_LPI2C_MOD_CLK>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
@@ -1170,9 +1172,17 @@
 			status = "disabled";
 		};
 
-		canxl: can@6a01b000 {
+		canxl0: can@6a01b000 {
 			compatible = "nxp,s32-canxl";
 			reg = <0x6a01b000 0x1000>;
+			reg-names = "sic";
+			clocks = <&clock NXP_S32_CAN_PE_CLK>;
+			status = "disabled";
+		};
+
+		canxl1: can@6a41b000 {
+			compatible = "nxp,s32-canxl";
+			reg = <0x6a41b000 0x1000>;
 			reg-names = "sic";
 			clocks = <&clock NXP_S32_CAN_PE_CLK>;
 			status = "disabled";

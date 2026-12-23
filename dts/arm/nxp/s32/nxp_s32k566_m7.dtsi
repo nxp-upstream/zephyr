@@ -499,8 +499,13 @@
 	interrupts = <223 0>;
 };
 
-&canxl {
+&canxl0 {
 	interrupts = <97 0>;
+	interrupt-names = "rx_tx_mru_error";
+};
+
+&canxl1 {
+	interrupts = <98 0>;
 	interrupt-names = "rx_tx_mru_error";
 };
 
