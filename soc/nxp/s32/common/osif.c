@@ -14,11 +14,38 @@
 #define MSCM_CPXNUM_CPN_MASK    MSCM_CPxNUM_CPN_MASK
 #endif
 
+#if defined(CONFIG_SOC_SERIES_S32K5)
+static const OsIf_ConfigType OsIf_xPredefinedConfig =
+{
+    /*.counterId */         0,
+    /*.counterFrequency */  0U
+};
+
+const OsIf_ConfigType *const OsIf_apxPredefinedConfig[OSIF_MAX_COREIDX_SUPPORTED] =
+{
+    &OsIf_xPredefinedConfig
+};
+
+static boolean OsIf_abMdlInit;
+
+boolean *const OsIf_apxMdlInitArray[1U] =
+{
+    &OsIf_abMdlInit
+};
+
+static uint32 OsIf_au32InternalFrequencies;
+
+uint32 *const OsIf_apxInternalFrequenciesArray[1U] =
+{
+    &OsIf_au32InternalFrequencies
+};
+#else
 /* Required by OsIf timer initialization but not used with Zephyr, so no values configured */
 static const OsIf_ConfigType osif_config;
 const OsIf_ConfigType *const OsIf_apxPredefinedConfig[OSIF_MAX_COREIDX_SUPPORTED] = {
 	&osif_config
 };
+#endif /* CONFIG_SOC_SERIES_S32K5 */
 
 /*
  * OsIf call to get the processor number of the core making the access.

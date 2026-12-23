@@ -1,0 +1,20 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <arm/nxp/s32/nxp_s32k566_m7.dtsi>
+#include "s32k566_evb.dtsi"
+
+/ {
+	compatible = "nxp,s32k566evb";
+	model = "NXP S32K566EVB on Cortex-M7 cores";
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,flash = &cmram;
+	};
+};

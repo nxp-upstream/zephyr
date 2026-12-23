@@ -1,0 +1,16 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: s32k566_evb/s32k566/m7
+name: NXP S32K566EVB M7
+type: mcu
+arch: arm
+ram: 512
+flash: 32768
+toolchain:
+  - zephyr
+supported:
+  - gpio
+  - watchdog
+  - uart
+vendor: nxp

@@ -1,0 +1,6 @@
+board:
+  name: s32k566_evb
+  full_name: S32K566EVB
+  vendor: nxp
+  socs:
+    - name: s32k566

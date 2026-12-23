@@ -1,0 +1,28 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <nxp/s32/pinctrl/S32K566-437BGA-pinctrl.h>
+
+&pinctrl {
+	eirq1_default: eirq1_default {
+		group0 {
+			pinmux = <PF3_SIUL1_EIRQ3>, <PF9_SIUL1_EIRQ9>;
+			input-enable;
+		};
+	};
+
+	lpe_lpuart0_default: lpe_lpuart0_default {
+		group0 {
+			pinmux = <PM7_LPE_LPUART0_TX_O>;
+			output-enable;
+		};
+
+		group1 {
+			pinmux = <PM8_LPE_LPUART0_RX>;
+			input-enable;
+		};
+	};
+};
