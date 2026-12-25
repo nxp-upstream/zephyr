@@ -190,6 +190,35 @@ config NET_GPTP_BMCA_PRIORITY2
 	  See Chapter 8.6.2.5 of IEEE 802.1AS for a more detailed description
 	  of priority2.
 
+config NET_GPTP_PKT_PRIORITY
+	bool "Configure gPTP packet priorities"
+	help
+	  Configure transmit and receive packet priorities for all gPTP ports.
+	  When disabled, use the existing per-message transmit priorities and
+	  leave receive priorities unchanged.
+
+if NET_GPTP_PKT_PRIORITY
+
+config NET_GPTP_TX_PRIORITY
+	int "gPTP transmit packet priority"
+	range 0 7
+	default 7
+	help
+	  Set the transmit packet priority for gPTP messages on all ports.
+	  Software traffic classes and drivers that support priority-based
+	  hardware queue selection use this packet priority.
+
+config NET_GPTP_RX_PRIORITY
+	int "gPTP receive packet priority"
+	range 0 7
+	default 7
+	help
+	  Set the packet priority of incoming gPTP messages on all gPTP ports
+	  before selecting a software RX traffic class. Use hardware
+	  classification when the driver supports it.
+
+endif # NET_GPTP_PKT_PRIORITY
+
 config NET_GPTP_STATISTICS
 	bool "Collect gPTP statistics"
 	help

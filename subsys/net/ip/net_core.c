@@ -785,12 +785,13 @@ int net_recv_data(struct net_if *iface, struct net_pkt *pkt)
 			NET_DBG("Port of iface %d not authorized, pkt %p dropped",
 				net_if_get_by_iface(iface), pkt);
 			drop = true;
-		} else if (!net_pkt_filter_recv_ok(pkt)) {
-			/* Silently drop the packet, but update the statistics in
-			 * order to be able to monitor filter activity.
-			 */
-			net_stats_update_filter_rx_drop(net_pkt_iface(pkt));
-			drop = true;
+		} else {
+			net_gptp_apply_rx_priority(iface, pkt);
+			if (!net_pkt_filter_recv_ok(pkt)) {
+				/* Update statistics for packets dropped by the filter. */
+				net_stats_update_filter_rx_drop(net_pkt_iface(pkt));
+				drop = true;
+			}
 		}
 	}
 

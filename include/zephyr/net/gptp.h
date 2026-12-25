@@ -263,6 +263,16 @@ static inline void net_gptp_init(void)
 }
 #endif /* CONFIG_NET_GPTP */
 
+#ifdef CONFIG_NET_GPTP_PKT_PRIORITY
+void net_gptp_apply_rx_priority(struct net_if *iface, struct net_pkt *pkt);
+#else
+static inline void net_gptp_apply_rx_priority(struct net_if *iface, struct net_pkt *pkt)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(pkt);
+}
+#endif
+
 /** @endcond */
 
 /**

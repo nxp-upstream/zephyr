@@ -207,6 +207,9 @@ enum ethernet_hw_caps {
 	 *  @ref ethernet_stp_port_state.
 	 */
 	ETHERNET_HW_STP_PORT_STATE	= BIT(22),
+
+	/** Hardware supports steering matching frames to RX queues. */
+	ETHERNET_RX_STEERING		= BIT(23),
 };
 
 /** DSA port type of an Ethernet interface */
@@ -241,6 +244,11 @@ enum ethernet_config_type {
 	ETHERNET_CONFIG_TYPE_EXTRA_TX_PKT_HEADROOM,
 	ETHERNET_CONFIG_TYPE_STP_PORT_STATE,
 	ETHERNET_CONFIG_TYPE_FDB_FLUSH,
+	/* Classify IEEE 802.1AS frames without changing frame admission. On a
+	 * hardware match, set the configured packet priority before net_recv_data().
+	 * Leave classification unchanged and return an error if not supported.
+	 */
+	ETHERNET_CONFIG_TYPE_GPTP_RX_PRIORITY,
 };
 
 enum ethernet_qav_param_type {
@@ -564,6 +572,8 @@ struct ethernet_config {
 		enum ethernet_checksum_support chksum_support;
 
 		struct ethernet_filter filter;
+
+		uint8_t gptp_rx_priority;
 
 		uint16_t extra_tx_pkt_headroom;
 

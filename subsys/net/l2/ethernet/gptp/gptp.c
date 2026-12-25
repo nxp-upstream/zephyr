@@ -372,6 +372,77 @@ static void gptp_handle_msg(struct net_pkt *pkt)
 	}
 }
 
+#ifdef CONFIG_NET_GPTP_PKT_PRIORITY
+static void gptp_offload_rx_priority(struct net_if *iface, int port)
+{
+	const struct device *dev = net_if_get_device(iface);
+	const struct ethernet_driver_api *api = dev->api;
+	const struct ethernet_config config = {
+		.gptp_rx_priority = CONFIG_NET_GPTP_RX_PRIORITY,
+	};
+	int ret;
+
+	if ((net_eth_get_hw_capabilities(iface) & ETHERNET_RX_STEERING) == 0) {
+		return;
+	}
+
+	ret = api->set_config != NULL ?
+	      api->set_config(dev, iface, ETHERNET_CONFIG_TYPE_GPTP_RX_PRIORITY, &config) :
+	      -ENOTSUP;
+	if (ret != 0) {
+		NET_WARN("Cannot offload gPTP RX priority on port %d (%d)", port, ret);
+	}
+}
+
+void net_gptp_apply_rx_priority(struct net_if *iface, struct net_pkt *pkt)
+{
+	struct net_eth_hdr *eth;
+	struct net_pkt_cursor cursor;
+	struct gptp_hdr hdr;
+	size_t hdr_len = sizeof(*eth);
+	uint16_t ethertype;
+	int ret;
+
+	if (net_if_l2(iface) != &NET_L2_GET_NAME(ETHERNET) ||
+	    gptp_get_port_number(iface) < 0) {
+		return;
+	}
+
+	eth = NET_ETH_HDR(pkt);
+	if (pkt->buffer->len < hdr_len ||
+	    (!net_eth_is_addr_ptp_multicast(&eth->dst) &&
+	     !net_eth_is_addr_lldp_multicast(&eth->dst))) {
+		return;
+	}
+
+	ethertype = net_ntohs(eth->type);
+	if (IS_ENABLED(CONFIG_NET_VLAN) && ethertype == NET_ETH_PTYPE_VLAN) {
+		struct net_eth_vlan_hdr *vlan = (struct net_eth_vlan_hdr *)eth;
+
+		hdr_len = sizeof(*vlan);
+		if (pkt->buffer->len < hdr_len) {
+			return;
+		}
+		ethertype = net_ntohs(vlan->type);
+	}
+	if (ethertype != NET_ETH_PTYPE_PTP) {
+		return;
+	}
+
+	net_pkt_cursor_backup(pkt, &cursor);
+	ret = net_pkt_skip(pkt, hdr_len);
+	if (ret == 0) {
+		ret = net_pkt_read(pkt, &hdr, sizeof(hdr));
+	}
+	net_pkt_cursor_restore(pkt, &cursor);
+
+	if (ret == 0 && hdr.ptp_version == GPTP_VERSION &&
+	    hdr.transport_specific == GPTP_TRANSPORT_802_1_AS) {
+		net_pkt_set_priority(pkt, CONFIG_NET_GPTP_RX_PRIORITY);
+	}
+}
+#endif /* CONFIG_NET_GPTP_PKT_PRIORITY */
+
 static enum net_verdict net_gptp_recv(struct net_if *iface, uint16_t ptype,
 				      struct net_pkt *pkt)
 {
@@ -669,13 +740,14 @@ static void gptp_thread(void *p1, void *p2, void *p3)
 static void gptp_add_port(struct net_if *iface, void *user_data)
 {
 	uint16_t *num_ports = user_data;
+	int port = GPTP_PORT_START + *num_ports;
 	int ret;
 
 	if (*num_ports >= CONFIG_NET_GPTP_NUM_PORTS) {
 		return;
 	}
 
-	if (gptp_set_port_number(iface, GPTP_PORT_START + *num_ports) != 0) {
+	if (gptp_set_port_number(iface, port) != 0) {
 		return;
 	}
 
@@ -691,6 +763,9 @@ static void gptp_add_port(struct net_if *iface, void *user_data)
 
 	gptp_domain.iface[*num_ports] = iface;
 	(*num_ports)++;
+#ifdef CONFIG_NET_GPTP_PKT_PRIORITY
+	gptp_offload_rx_priority(iface, port);
+#endif
 }
 
 void gptp_set_time_itv(struct gptp_uscaled_ns *interval,
