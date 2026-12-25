@@ -182,6 +182,12 @@ static struct net_pkt *setup_gptp_frame(struct net_if *iface,
 	return pkt;
 }
 
+static void gptp_set_tx_priority(struct net_pkt *pkt, uint8_t default_priority)
+{
+	net_pkt_set_priority(pkt, COND_CODE_1(CONFIG_NET_GPTP_PKT_PRIORITY,
+					    (CONFIG_NET_GPTP_TX_PRIORITY), (default_priority)));
+}
+
 struct net_pkt *gptp_prepare_sync(int port)
 {
 	struct gptp_port_ds *port_ds;
@@ -200,7 +206,7 @@ struct net_pkt *gptp_prepare_sync(int port)
 		return NULL;
 	}
 
-	net_pkt_set_priority(pkt, NET_PRIORITY_IC);
+	gptp_set_tx_priority(pkt, NET_PRIORITY_IC);
 	net_pkt_set_tx_timestamping(pkt, true);
 
 	port_ds = GPTP_PORT_DS(port);
@@ -256,7 +262,7 @@ struct net_pkt *gptp_prepare_follow_up(int port, struct net_pkt *sync)
 		return NULL;
 	}
 
-	net_pkt_set_priority(pkt, NET_PRIORITY_CA);
+	gptp_set_tx_priority(pkt, NET_PRIORITY_CA);
 
 	hdr = GPTP_HDR(pkt);
 	fup = GPTP_FOLLOW_UP(pkt);
@@ -306,7 +312,7 @@ struct net_pkt *gptp_prepare_pdelay_req(int port)
 		return NULL;
 	}
 
-	net_pkt_set_priority(pkt, NET_PRIORITY_IC);
+	gptp_set_tx_priority(pkt, NET_PRIORITY_IC);
 	net_pkt_set_tx_timestamping(pkt, true);
 
 	port_ds = GPTP_PORT_DS(port);
@@ -362,7 +368,7 @@ struct net_pkt *gptp_prepare_pdelay_resp(int port,
 		return NULL;
 	}
 
-	net_pkt_set_priority(pkt, NET_PRIORITY_IC);
+	gptp_set_tx_priority(pkt, NET_PRIORITY_IC);
 	net_pkt_set_tx_timestamping(pkt, true);
 
 	port_ds = GPTP_PORT_DS(port);
@@ -424,7 +430,7 @@ struct net_pkt *gptp_prepare_pdelay_follow_up(int port,
 		return NULL;
 	}
 
-	net_pkt_set_priority(pkt, NET_PRIORITY_CA);
+	gptp_set_tx_priority(pkt, NET_PRIORITY_CA);
 
 	port_ds = GPTP_PORT_DS(port);
 
@@ -494,7 +500,7 @@ struct net_pkt *gptp_prepare_announce(int port)
 		return NULL;
 	}
 
-	net_pkt_set_priority(pkt, NET_PRIORITY_CA);
+	gptp_set_tx_priority(pkt, NET_PRIORITY_CA);
 
 	hdr = GPTP_HDR(pkt);
 	ann = GPTP_ANNOUNCE(pkt);

@@ -8,3 +8,6 @@ target_sources(app PRIVATE src/main.c)
 target_include_directories(app PRIVATE
   ${ZEPHYR_BASE}/subsys/net/l2/ethernet/gptp
 )
+if(GPTP_TEST_RX_OFFLOAD)
+  target_compile_definitions(app PRIVATE GPTP_TEST_RX_OFFLOAD=1)
+endif()

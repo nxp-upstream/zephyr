@@ -9,3 +9,12 @@ common:
     - native_sim/native/64
 tests:
   net.gptp.port_enabled: {}
+  net.gptp.port_enabled.priority:
+    extra_configs:
+      - CONFIG_NET_GPTP_PKT_PRIORITY=y
+  net.gptp.port_enabled.priority_offload:
+    extra_args: GPTP_TEST_RX_OFFLOAD=ON
+    extra_configs:
+      - CONFIG_NET_GPTP_PKT_PRIORITY=y
+      - CONFIG_NET_GPTP_TX_PRIORITY=4
+      - CONFIG_NET_GPTP_RX_PRIORITY=5

@@ -110,6 +110,30 @@ static const struct device *test_eth_get_ptp_clock(const struct device *dev, str
 	return DEVICE_GET(gptp_test_clock);
 }
 
+static int offloaded_rx_priority = -1;
+
+static enum ethernet_hw_caps test_eth_caps(const struct device *dev, struct net_if *iface)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(iface);
+
+	return IS_ENABLED(GPTP_TEST_RX_OFFLOAD) ? ETHERNET_RX_STEERING : 0;
+}
+
+static int test_eth_config(const struct device *dev, struct net_if *iface,
+			   enum ethernet_config_type type, const struct ethernet_config *config)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(iface);
+
+	if (type != ETHERNET_CONFIG_TYPE_GPTP_RX_PRIORITY) {
+		return -ENOTSUP;
+	}
+
+	offloaded_rx_priority = config->gptp_rx_priority;
+	return 0;
+}
+
 /* Answer a Pdelay_Req as the link partner would. All timestamps of the
  * exchange are the same instant, which makes the propagation delay zero.
  */
@@ -182,6 +206,8 @@ static int test_eth_send(const struct device *dev, struct net_pkt *pkt)
 
 static DEVICE_API(ethernet, test_eth_api) = {
 	.iface_api.init = test_eth_iface_init,
+	.get_capabilities = test_eth_caps,
+	.set_config = test_eth_config,
 	.get_ptp_clock = test_eth_get_ptp_clock,
 	.send = test_eth_send,
 };
@@ -348,6 +374,77 @@ ZTEST(gptp_port_enabled, test_port_is_master_again_after_interface_bounce)
 	zassert_true(wait_for_role(THREAD_PORT, GPTP_PORT_MASTER));
 	k_sem_reset(&announce_sent);
 	zexpect_ok(k_sem_take(&announce_sent, ANNOUNCE_TIMEOUT));
+}
+
+ZTEST(gptp_port_enabled, test_tx_priority)
+{
+	struct net_pkt *sync = gptp_prepare_sync(THREAD_PORT);
+	struct net_pkt *follow_up;
+
+	zassert_not_null(sync);
+	follow_up = gptp_prepare_follow_up(THREAD_PORT, sync);
+	zassert_not_null(follow_up);
+	zexpect_equal(net_pkt_priority(sync), COND_CODE_1(CONFIG_NET_GPTP_PKT_PRIORITY,
+							(CONFIG_NET_GPTP_TX_PRIORITY),
+							(NET_PRIORITY_IC)));
+	zexpect_equal(net_pkt_priority(follow_up), COND_CODE_1(CONFIG_NET_GPTP_PKT_PRIORITY,
+							     (CONFIG_NET_GPTP_TX_PRIORITY),
+							     (NET_PRIORITY_CA)));
+	net_pkt_unref(follow_up);
+	net_pkt_unref(sync);
+}
+
+static void check_rx_priority(uint8_t transport, size_t hdr_len, uint8_t initial, uint8_t expected)
+{
+	struct net_if *iface = GPTP_PORT_IFACE(THREAD_PORT);
+	struct peer_frame frame = {
+		.eth = {
+			.dst = gptp_multicast_eth_addr,
+			.type = net_htons(NET_ETH_PTYPE_PTP),
+		},
+		.hdr = {
+			.message_type = GPTP_SYNC_MESSAGE,
+			.transport_specific = transport,
+			.ptp_version = GPTP_VERSION,
+		},
+	};
+	size_t len = sizeof(frame.eth) + hdr_len;
+	struct net_pkt *pkt;
+
+	pkt = net_pkt_rx_alloc_with_buffer(iface, len, NET_AF_UNSPEC, 0, K_SECONDS(1));
+	zassert_not_null(pkt);
+	zassert_ok(net_pkt_write(pkt, &frame, len));
+	net_pkt_set_priority(pkt, initial);
+
+	if (hdr_len == sizeof(frame.hdr)) {
+		net_pkt_ref(pkt);
+		zassert_ok(net_recv_data(iface, pkt));
+	} else {
+		/* Do not pass an incomplete PTP header to the protocol handler. */
+		net_pkt_set_overwrite(pkt, true);
+		net_pkt_cursor_init(pkt);
+		net_gptp_apply_rx_priority(iface, pkt);
+	}
+
+	zexpect_equal(net_pkt_priority(pkt), expected);
+	net_pkt_unref(pkt);
+}
+
+ZTEST(gptp_port_enabled, test_rx_priority)
+{
+	const size_t hdr_len = sizeof(struct gptp_hdr);
+	const bool hw = IS_ENABLED(GPTP_TEST_RX_OFFLOAD);
+	const uint8_t configured = COND_CODE_1(CONFIG_NET_GPTP_PKT_PRIORITY,
+					     (CONFIG_NET_GPTP_RX_PRIORITY), (NET_PRIORITY_BE));
+
+	zexpect_equal(offloaded_rx_priority, hw ? configured : -1);
+	check_rx_priority(GPTP_TRANSPORT_802_1_AS, hdr_len, NET_PRIORITY_BE,
+			  hw ? NET_PRIORITY_BE : configured);
+	check_rx_priority(0, hdr_len, NET_PRIORITY_BE, NET_PRIORITY_BE);
+	check_rx_priority(GPTP_TRANSPORT_802_1_AS, 2, NET_PRIORITY_BE, NET_PRIORITY_BE);
+	if (hw) {
+		check_rx_priority(GPTP_TRANSPORT_802_1_AS, hdr_len, configured, configured);
+	}
 }
 
 ZTEST_SUITE(gptp_port_enabled, NULL, NULL, before, after, NULL);

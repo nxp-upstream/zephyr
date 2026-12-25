@@ -260,6 +260,8 @@ Libraries / Subsystems
   * Ethernet interfaces can authenticate to the network with IEEE 802.1X and EAP-TLS. The
     interface stays dormant until the bridge port is authorized. See
     :ref:`ethernet_8021x_interface` and :ref:`eap_peer_interface`.
+  * The :ref:`gPTP stack <gptp_interface>` supports independent TX and RX packet priorities
+    for traffic class selection, with hardware RX classification on capable drivers.
   * An L2 or a virtual interface whose received frames start with an Ethernet header, such as an
     L2 tunnel, declares it with the :c:enumerator:`NET_L2_ETHERNET_FRAMES` L2 flag. The Ethernet
     conditions of the :ref:`packet filter <net_pkt_filter_interface>` read the header on such

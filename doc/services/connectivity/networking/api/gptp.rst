@@ -55,6 +55,47 @@ The following configuration option must me enabled in :file:`prj.conf` file.
 
 - :kconfig:option:`CONFIG_NET_GPTP`
 
+Packet priorities
+*****************
+
+Enable :kconfig:option:`CONFIG_NET_GPTP_PKT_PRIORITY` to configure packet
+priorities for all gPTP ports. With the option enabled, both
+:kconfig:option:`CONFIG_NET_GPTP_TX_PRIORITY` and
+:kconfig:option:`CONFIG_NET_GPTP_RX_PRIORITY` default to the highest priority
+(``7``, ``NET_PRIORITY_NC``) and can be set independently from 0 through 7.
+By default the option is disabled, preserving the per-message TX priorities
+and leaving the RX priority unchanged.
+These settings are unrelated to the priorities used to select a grandmaster.
+
+For example, with two traffic classes in each direction and strict mapping,
+priority 7 selects software TX and RX traffic class 1 unless high-priority
+queue bypass is enabled:
+
+.. code-block:: cfg
+
+   CONFIG_NET_GPTP_PKT_PRIORITY=y
+   CONFIG_NET_TC_TX_COUNT=2
+   CONFIG_NET_TC_RX_COUNT=2
+   CONFIG_NET_TC_MAPPING_STRICT=y
+
+The configured TX priority is available to software traffic classes and to
+Ethernet drivers that use packet priority to select a hardware TX queue. RX
+classification takes place before software RX traffic class selection. It
+matches IEEE 802.1AS multicast frames, including a single 802.1Q tag when
+VLAN support is enabled. Normal Ethernet and packet filter processing still
+decides whether to accept the frame and can override its priority.
+
+An Ethernet driver that advertises :c:enumerator:`ETHERNET_RX_STEERING` can
+support gPTP offload by accepting ``ETHERNET_CONFIG_TYPE_GPTP_RX_PRIORITY``.
+The capability alone does not imply support for gPTP matching. To offload
+gPTP classification, the driver must match the destination, EtherType, PTP version,
+and transport-specific field and set the packet's configured priority before
+passing it to the stack. The configuration must remain active across interface
+restarts. The driver may also use the match to steer frames to a hardware RX
+queue. The stack classifies packets in software on ports without this support
+or if configuration fails. Packet priority does not directly specify a queue
+number; both software and hardware use their own mappings.
+
 Static timeReceiver operation
 *****************************
 
