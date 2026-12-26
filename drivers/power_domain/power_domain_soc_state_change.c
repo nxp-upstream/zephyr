@@ -109,6 +109,14 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 	return 0;
 }
 
+static int pd_init(const struct device *dev)
+{
+	if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME) && (dev->pm_base != NULL)) {
+		atomic_set_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_RUNTIME_UNSUPPORTED);
+	}
+	return 0;
+}
+
 #define DT_DRV_COMPAT power_domain_soc_state_change
 
 #define PM_STATE_FROM_DT(i, node_id, prop_name)						\
@@ -129,7 +137,7 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 		.onoff_power_states = onoff_states_##id,				\
 	};										\
 	PM_DEVICE_DT_INST_DEFINE(id, pd_pm_action);					\
-	DEVICE_DT_INST_DEFINE(id, NULL, PM_DEVICE_DT_INST_GET(id),			\
+	DEVICE_DT_INST_DEFINE(id, pd_init, PM_DEVICE_DT_INST_GET(id),			\
 			      NULL, &pd_deviceonoff_##id##_cfg, PRE_KERNEL_1,		\
 			      CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);
 

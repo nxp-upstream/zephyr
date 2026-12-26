@@ -59,6 +59,13 @@ completely powered off to eliminate this leakage. These regions are
 called "power domains", can be present in a hierarchy and can be
 nested.
 
+Domains with the :dtcompatible:`power-domain-soc-state-change` compatible follow
+system power states rather than device usage counts. They are not eligible for
+device runtime PM, even with :kconfig:option:`CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE`.
+Use :kconfig:option:`CONFIG_PM_DEVICE_SYSTEM_MANAGED` to deliver their power
+notifications during system transitions. Devices in these domains can still
+use runtime PM for their own suspend and resume actions.
+
 External Power Domains
 ----------------------
 
