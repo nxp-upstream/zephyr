@@ -25,7 +25,7 @@ extern "C" {
  * @brief Device Runtime Power Management API
  * @defgroup subsys_pm_device_runtime Device Runtime
  * @since 3.0
- * @version 1.0.0
+ * @version 1.0.1
  * @ingroup subsys_pm
  * @{
  */
@@ -39,8 +39,8 @@ extern "C" {
  *
  * @param dev Device instance.
  *
- * @return 0 if the device runtime PM is enabled successfully or it has not
- * been requested for this device in devicetree, negative errno value on failure.
+ * @return 0 if runtime PM was enabled or the device is not eligible for
+ * automatic runtime PM, negative errno value on failure.
  */
 int pm_device_runtime_auto_enable(const struct device *dev);
 
@@ -56,7 +56,7 @@ int pm_device_runtime_auto_enable(const struct device *dev);
  *
  * @return 0 on success, negative errno value on failure.
  * @retval -EBUSY Device is busy.
- * @retval -ENOTSUP Device does not support PM.
+ * @retval -ENOTSUP Device does not support runtime PM.
  *
  * @see pm_device_init_suspended()
  */

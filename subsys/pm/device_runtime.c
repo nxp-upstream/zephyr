@@ -515,14 +515,7 @@ int pm_device_runtime_put_async(const struct device *dev, k_timeout_t delay)
 __boot_func
 int pm_device_runtime_auto_enable(const struct device *dev)
 {
-	struct pm_device_base *pm = dev->pm_base;
-
-	if (!pm) {
-		return 0;
-	}
-
-	if (!IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE) &&
-	    !atomic_test_bit(&pm->flags, PM_DEVICE_FLAG_RUNTIME_AUTO)) {
+	if (!z_pm_device_runtime_should_auto_enable(dev->pm_base)) {
 		return 0;
 	}
 
@@ -560,7 +553,8 @@ int pm_device_runtime_enable(const struct device *dev)
 
 	SYS_PORT_TRACING_FUNC_ENTER(pm, device_runtime_enable, dev);
 
-	if (pm == NULL) {
+	if ((pm == NULL) ||
+	    atomic_test_bit(&pm->base.flags, PM_DEVICE_FLAG_RUNTIME_UNSUPPORTED)) {
 		ret = -ENOTSUP;
 		goto end;
 	}

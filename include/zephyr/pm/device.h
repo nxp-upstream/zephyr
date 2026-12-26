@@ -60,6 +60,8 @@ enum pm_device_flag {
 	PM_DEVICE_FLAG_ISR_SAFE,
 	/** Indicates the device was suspended by its power domain and must be resumed by it. */
 	PM_DEVICE_FLAG_PD_SUSPENDED,
+	/** Indicates that the device does not support runtime PM. */
+	PM_DEVICE_FLAG_RUNTIME_UNSUPPORTED,
 };
 
 /** @endcond */
@@ -272,6 +274,14 @@ BUILD_ASSERT(offsetof(struct pm_device, base) == 0);
 BUILD_ASSERT(offsetof(struct pm_device_isr, base) == 0);
 
 /** @cond INTERNAL_HIDDEN */
+
+static inline bool z_pm_device_runtime_should_auto_enable(const struct pm_device_base *pm)
+{
+	return IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME) && (pm != NULL) &&
+	       !atomic_test_bit(&pm->flags, PM_DEVICE_FLAG_RUNTIME_UNSUPPORTED) &&
+	       (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE) ||
+		atomic_test_bit(&pm->flags, PM_DEVICE_FLAG_RUNTIME_AUTO));
+}
 
 #ifdef CONFIG_PM_DEVICE_RUNTIME_ASYNC
 #define Z_PM_DEVICE_RUNTIME_INIT(obj)			\

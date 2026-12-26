@@ -249,10 +249,9 @@ endif # PM_DEVICE_RUNTIME_ASYNC
 config PM_DEVICE_RUNTIME_DEFAULT_ENABLE
 	bool "PM device runtime enable by default"
 	help
-	  Enable PM device runtime by default for all devices when they are
-	  initialized. This option is identical to adding the devicetree
-	  property zephyr,pm-device-runtime-auto to all nodes in the
-	  devicetree.
+	  Enable runtime device PM by default when a device that supports it
+	  is initialized, even if its devicetree node does not have the
+	  zephyr,pm-device-runtime-auto property.
 
 endif # PM_DEVICE_RUNTIME
 
