@@ -6,6 +6,8 @@
 
 #include <zephyr/ztest.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/pm/device_runtime.h>
+#include <zephyr/pm/pm.h>
 
 #define TEST_DEV DT_NODELABEL(test_dev_soc_state_change)
 
@@ -76,6 +78,39 @@ PM_DEVICE_DT_DEFINE(TEST_DEV, dev_pm_action);
 DEVICE_DT_DEFINE(TEST_DEV, NULL, PM_DEVICE_DT_GET(TEST_DEV), NULL, NULL, PRE_KERNEL_1,
 		 CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);
 
+#ifdef CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE
+ZTEST(power_domain_soc_state_change_1cpu, test_runtime_pm_with_soc_state_domain)
+{
+	const struct device *domain = DEVICE_DT_GET(DT_NODELABEL(test_soc_state_domain));
+	const struct device *dev = DEVICE_DT_GET(TEST_DEV);
+	const struct pm_state_info *cpu_states;
+	enum pm_device_state state;
+
+	zassert_true(device_is_ready(domain));
+	zassert_ok(pm_device_state_get(domain, &state));
+	zassert_equal(state, PM_DEVICE_STATE_ACTIVE, "Domain suspended at boot");
+	zassert_false(pm_device_runtime_is_enabled(domain));
+	zassert_equal(pm_device_runtime_enable(domain), -ENOTSUP);
+
+	zassert_true(pm_device_is_powered(dev));
+	zassert_true(pm_device_runtime_is_enabled(dev));
+	zassert_ok(pm_device_runtime_get(dev));
+	zassert_ok(pm_device_state_get(dev, &state));
+	zassert_equal(state, PM_DEVICE_STATE_ACTIVE);
+	zassert_ok(pm_device_runtime_put(dev));
+
+	pm_state_cpu_get_all(0, &cpu_states);
+	zassert_true(pm_state_force(0, &cpu_states[2]));
+	k_usleep(cpu_states[2].min_residency_us + cpu_states[2].exit_latency_us);
+
+	zassert_equal(testing_domain_off_notitication, 1);
+	zassert_equal(testing_domain_on_notitication, 1);
+	zassert_ok(pm_device_state_get(domain, &state));
+	zassert_equal(state, PM_DEVICE_STATE_ACTIVE);
+	zassert_ok(pm_device_state_get(dev, &state));
+	zassert_equal(state, PM_DEVICE_STATE_SUSPENDED);
+}
+#else
 static void check_resumed(int expected)
 {
 	const struct device *dev = DEVICE_DT_GET(TEST_DEV);
@@ -145,6 +180,7 @@ ZTEST(power_domain_soc_state_change_1cpu, test_power_domain_soc_state_change)
 	zassert_equal(testing_domain_off_notitication, 3);
 	check_not_resumed(3, 2);
 }
+#endif
 
 ZTEST_SUITE(power_domain_soc_state_change_1cpu, NULL, NULL, ztest_simple_1cpu_before,
 	    ztest_simple_1cpu_after, NULL);
